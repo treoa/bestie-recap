@@ -72,6 +72,11 @@ export class GatewayError extends Error {
   }
 }
 
+/** Which reading a pause holds up: the list of chats, or the chosen one. */
+export type Reading = 'chats' | 'history';
+
+export type PauseListeners = Record<Reading, (seconds: number) => void>;
+
 export interface Gateway {
   sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'>;
   resendCode(): Promise<SentCode>;
@@ -83,8 +88,8 @@ export interface Gateway {
   /** People with a private chat that has messages since `since`, newest first, in batches. */
   friends(since: number): AsyncIterable<Friend[]>;
   history(friendId: number, cursor: Cursor | null): Promise<HistoryPage>;
-  /** Called with the seconds whenever a read has to pause for Telegram, then resumes. */
-  onPause(listener: (seconds: number) => void): void;
+  /** Called with the seconds whenever that reading pauses for Telegram, then resumes. */
+  onPause(during: Reading, listener: (seconds: number) => void): void;
   logOut(): Promise<void>;
   destroy(): Promise<void>;
 }

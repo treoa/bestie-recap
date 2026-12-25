@@ -38,7 +38,7 @@ export async function readYear(
   const recap = createRecap(options);
   const clock = createLocalClock(options.timeZone);
   const progress: Progress = { read: 0, month: 12, pausedUntil: 0 };
-  gateway.onPause((seconds) => {
+  gateway.onPause('history', (seconds) => {
     onProgress({ ...progress, pausedUntil: Date.now() + seconds * 1000 });
   });
 

@@ -5,11 +5,13 @@ import { useFocusOnMount } from './useFocusOnMount.ts';
 export function Intro({
   t,
   warning,
+  status,
   onDemo,
   onMakeMine,
 }: {
   t: Dictionary;
   warning: string | null;
+  status: string | null;
   onDemo: () => void;
   onMakeMine: () => void;
 }) {
@@ -25,6 +27,11 @@ export function Intro({
       {warning && (
         <p className="trouble" role="alert">
           {warning}
+        </p>
+      )}
+      {status && (
+        <p className="hint" role="status">
+          {status}
         </p>
       )}
       <div className="stack">

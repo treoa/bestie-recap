@@ -34,6 +34,8 @@ import {
   type CodeRoute,
   type Friend,
   type Gateway,
+  type PauseListeners,
+  type Reading,
   type SentCode,
 } from './gateway.ts';
 
@@ -45,16 +47,22 @@ const LOGOUT_TIMEOUT_MS = 12_000;
 /** Longer pauses than a day are not worth waiting out with a tab open. */
 const LONGEST_PAUSE_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
+/** Chats older than the year, in a row, after which there is no point looking further. */
+const OLD_CHATS_TO_STOP = 100;
+
+type OnPause = (seconds: number, during: Reading) => void;
 
 /**
- * Reads wait out Telegram's pauses and retry its server errors. Sign-in requests do
- * neither: a silently repeated one can send a second code or use up a login attempt.
+ * Reads wait out Telegram's pauses and retry its server errors. Sign-in requests get
+ * neither from us. That does not make them send-once: the library itself repeats any
+ * request still unanswered when it resets a stalled connection, so a bad network can
+ * deliver two codes.
  */
-export function middlewares(onPause: (seconds: number) => void): RpcCallMiddleware[] {
+export function middlewares(onPause: OnPause): RpcCallMiddleware[] {
   const wait = networkMiddlewares.floodWaiter({
     maxWait: LONGEST_PAUSE_MS,
-    onBeforeWait: (_context, seconds) => {
-      onPause(seconds);
+    onBeforeWait: (context, seconds) => {
+      onPause(seconds, context.request._ === 'messages.getHistory' ? 'history' : 'chats');
     },
   });
   const retry = networkMiddlewares.internalErrorsHandler({ maxRetries: 3 });
@@ -66,7 +74,7 @@ export function middlewares(onPause: (seconds: number) => void): RpcCallMiddlewa
   ];
 }
 
-export function createClient(onPause: (seconds: number) => void): BaseTelegramClient {
+export function createClient(onPause: OnPause): BaseTelegramClient {
   return new BaseTelegramClient({
     apiId,
     apiHash,
@@ -186,7 +194,7 @@ export function isRealPerson(peer: Person | { type: 'chat' }): peer is Person {
 
 type Readable = Pick<
   TelegramMessage,
-  'id' | 'date' | 'isOutgoing' | 'isService' | 'action' | 'media' | 'forward' | 'text'
+  'id' | 'date' | 'isOutgoing' | 'isService' | 'action' | 'media' | 'forward' | 'text' | 'raw'
 >;
 
 function kindOf(media: Readable['media']): { kind: MessageKind; durationSeconds?: number } {
@@ -213,7 +221,11 @@ function kindOf(media: Readable['media']): { kind: MessageKind; durationSeconds?
 
 /** Everything core needs from a message. Null for service messages that are not calls. */
 export function toMessage(message: Readable): Message | null {
-  const call = message.action?.type === 'call';
+  // The library has no name for a conference call, so that one is read from the raw message.
+  const call =
+    message.action?.type === 'call' ||
+    (message.raw._ === 'messageService' &&
+      message.raw.action._ === 'messageActionConferenceCall');
   if (message.isService && !call) return null;
   const base = {
     id: message.id,
@@ -226,10 +238,7 @@ export function toMessage(message: Readable): Message | null {
   return { ...base, ...kindOf(message.media), ...(text ? { text } : {}) };
 }
 
-export function createGateway(
-  client: BaseTelegramClient,
-  pauses: { listener: (seconds: number) => void },
-): Gateway {
+export function createGateway(client: BaseTelegramClient, pauses: PauseListeners): Gateway {
   // What a sign-in step needs from the one before. Held here, never shown or stored.
   let pending: { phone: string; hash: string; route: CodeRoute } | null = null;
   let me = '';
@@ -344,14 +353,22 @@ export function createGateway(
 
     async *friends(since) {
       let batch: Friend[] = [];
+      // Per listing, so that trying again lists everyone again.
+      const listed = new Set<number>();
+      let oldInARow = 0;
       try {
         for await (const dialog of iterDialogs(client, { archived: 'keep' })) {
           const last = dialog.lastMessage?.date.getTime();
-          // Newest first after the pinned ones: from here on no chat can have this year.
-          if (!dialog.isPinned && last !== undefined && last < since) break;
+          // Newest first after the pinned ones. A long run of old chats ends the search;
+          // a single one does not, in case the order is not exactly by last message.
+          if (!dialog.isPinned && last !== undefined) {
+            oldInARow = last < since ? oldInARow + 1 : 0;
+            if (oldInARow >= OLD_CHATS_TO_STOP) break;
+          }
           const peer = dialog.peer;
           if (last === undefined || last < since || !isRealPerson(peer)) continue;
-          if (peers.has(peer.id)) continue;
+          if (listed.has(peer.id)) continue;
+          listed.add(peer.id);
           peers.set(peer.id, peer.inputPeer);
           batch.push({ id: peer.id, name: peer.displayName, firstName: peer.firstName });
           if (batch.length === 20) {
@@ -360,6 +377,8 @@ export function createGateway(
           }
         }
       } catch (error) {
+        // What was found before the failure can still be picked.
+        if (batch.length > 0) yield batch;
         throw toGatewayError(error);
       }
       yield batch;
@@ -382,8 +401,8 @@ export function createGateway(
       }
     },
 
-    onPause(listener) {
-      pauses.listener = listener;
+    onPause(during, listener) {
+      pauses[during] = listener;
     },
 
     async logOut() {
@@ -400,9 +419,9 @@ export function createGateway(
 }
 
 export function connect(): Gateway {
-  const pauses: { listener: (seconds: number) => void } = { listener: () => {} };
-  const client = createClient((seconds) => {
-    pauses.listener(seconds);
+  const pauses: PauseListeners = { chats: () => {}, history: () => {} };
+  const client = createClient((seconds, during) => {
+    pauses[during](seconds);
   });
   return createGateway(client, pauses);
 }

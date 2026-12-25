@@ -35,18 +35,21 @@ export default function Mine({
   t,
   onExit,
   onStory,
-  onLogoutFailed,
+  onLogout,
 }: {
   t: Dictionary;
   onExit: () => void;
   onStory: (recap: Recap) => void;
-  onLogoutFailed: () => void;
+  /** Called when a log out starts. This screen may be gone before it finishes. */
+  onLogout: (farewell: Promise<Farewell>) => void;
 }) {
   const [step, setStep] = useState<Step>({ at: 'phone' });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [listing, setListing] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
+  const [listPausedUntil, setListPausedUntil] = useState(0);
   const session = useRef<Session | null>(null);
   const reading = useRef<AbortController | null>(null);
   /** Goes up whenever we give up on what is in flight, so late answers are ignored. */
@@ -60,18 +63,19 @@ export default function Mine({
   };
 
   /** Ends the session, logging out if there is something to log out of. */
-  const leave = useCallback(async (): Promise<Farewell> => {
+  const leave = useCallback((): Promise<Farewell> => {
     turn.current++;
     reading.current?.abort();
     const left = session.current;
     session.current = null;
     setFriends([]);
     setListing(false);
-    const farewell = left ? await left.end() : 'not-signed-in';
-    // Told at once: this screen may be gone by the time anyone would look.
-    if (farewell === 'logout-failed') onLogoutFailed();
+    if (!left) return Promise.resolve('not-signed-in');
+    const open = left.open;
+    const farewell = left.end();
+    if (open) onLogout(farewell);
     return farewell;
-  }, [onLogoutFailed]);
+  }, [onLogout]);
 
   const stop = useCallback(
     async (reason: StopReason) => {
@@ -119,14 +123,22 @@ export default function Mine({
     setProblem(null);
     setFriends([]);
     setListing(true);
+    setListFailed(false);
+    setListPausedUntil(0);
     try {
       const gateway = await current().gateway();
+      gateway.onPause('chats', (seconds) => {
+        if (still()) setListPausedUntil(Date.now() + seconds * 1000);
+      });
       for await (const batch of gateway.friends(new Date(YEAR, 0, 1).getTime())) {
         if (!still()) return;
+        setListPausedUntil(0);
         setFriends((all) => [...all, ...batch]);
       }
     } catch (error) {
-      if (still()) await fail(error);
+      if (!still()) return;
+      setListFailed(true);
+      await fail(error);
     } finally {
       if (still()) setListing(false);
     }
@@ -219,8 +231,11 @@ export default function Mine({
   const cancel = async () => {
     setProblem(null);
     setStep({ at: 'leaving' });
-    await leave();
-    onExit();
+    const left = leave();
+    // Unmounting calls leave() again, so Back during the log out ends this turn.
+    const still = sameTurn();
+    await left;
+    if (still()) onExit();
   };
 
   // Leaving this screen by any road, browser Back included, ends the session.
@@ -255,10 +270,15 @@ export default function Mine({
     };
   }, [waiting, stop]);
 
-  // While signed in, closing the tab would leave the session in the list of devices.
-  const signedIn = step.at === 'picker' || step.at === 'reading';
+  // Closing the tab now could leave a session in the list of devices. A log out already
+  // under way is App's to watch, since this screen may not be there for the end of it.
+  const atRisk =
+    step.at === 'password' ||
+    step.at === 'picker' ||
+    step.at === 'reading' ||
+    (step.at === 'code' && (busy || problem?.failure === 'network'));
   useEffect(() => {
-    if (!signedIn) return;
+    if (!atRisk) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
@@ -266,7 +286,7 @@ export default function Mine({
     return () => {
       window.removeEventListener('beforeunload', warn);
     };
-  }, [signedIn]);
+  }, [atRisk]);
 
   const cancelButton = (
     <button type="button" className="button secondary" onClick={() => void cancel()}>
@@ -335,7 +355,10 @@ export default function Mine({
             t={t}
             friends={friends}
             listing={listing}
+            failed={listFailed}
+            pausedUntil={listPausedUntil}
             onPick={(friend) => void pick(friend)}
+            onRetry={() => void list()}
           />
           {cancelButton}
         </Frame>

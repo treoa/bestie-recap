@@ -54,6 +54,14 @@ async function toPicker(page: Page, lastDigit = 1) {
 
 const pick = (page: Page, name: string) => button(page, new RegExp(name)).click();
 
+/** Whether closing the tab now would ask the user to confirm. */
+const warnsOnClose = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
 test('a recap of your own chat, from phone number to logged out', async ({ page, context }) => {
   const requests: string[] = [];
   const sockets: string[] = [];
@@ -65,6 +73,8 @@ test('a recap of your own chat, from phone number to logged out', async ({ page,
 
   await button(page, 'Make my recap').click();
   await expect(page.getByText('under observation', { exact: false })).toBeVisible();
+  // Said before there is anything to lose: a closed tab cannot log itself out.
+  await expect(page.getByText('end the session yourself', { exact: false })).toBeVisible();
   await expect(page.getByText('Not affiliated with Telegram', { exact: false })).toBeVisible();
   await expect(button(page, 'Send code')).toBeDisabled();
   await page.getByLabel('Phone number').fill('+7 700 000 0001');
@@ -156,7 +166,9 @@ test('stops for a number with no account, without signing up', async ({ page }) 
   await sendCode(page, 3);
   await enterCode(page);
   await expect(heading(page)).toHaveText('No account for this number');
-  expect(await count(page, 'logOut')).toBe(0);
+  // The attempt is cleared at Telegram, without claiming we had ever been logged in.
+  expect(await count(page, 'logOut')).toBe(1);
+  await expect(page.getByText('You are logged out.')).toHaveCount(0);
   expect(await count(page, 'destroy')).toBe(1);
   await button(page, 'Back to start').click();
   await expect(button(page, 'Make my recap')).toBeVisible();
@@ -224,6 +236,59 @@ test('the browser Back button leaves the flow and logs out', async ({ page }) =>
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
   await expect.poll(() => calls(page)).toContain('logOut');
+});
+
+test('a chat list that breaks off keeps what it found and can be tried again', async ({
+  page,
+}) => {
+  await toPicker(page, 8);
+  await expect(alert(page)).toContainText('Telegram did not answer');
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByText('No private chat', { exact: false })).toHaveCount(0);
+  await fits(page);
+
+  await button(page, 'Try again').click();
+  await expect(page.getByText('Loading goes on in', { exact: false })).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(7);
+  await expect(alert(page)).toHaveCount(0);
+  expect(await count(page, 'sendCode')).toBe(1);
+});
+
+test('warns before closing only while a login could be left behind', async ({ page }) => {
+  await page.goto('/');
+  await button(page, 'Make my recap').click();
+  expect(await warnsOnClose(page)).toBe(false);
+  await page.getByLabel('Phone number').fill('+7 700 000 0001');
+  await button(page, 'Send code').click();
+  await enterCode(page);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  expect(await warnsOnClose(page)).toBe(true);
+  await pick(page, 'Dana');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+  expect(await warnsOnClose(page)).toBe(false);
+});
+
+test('Back during a slow log out keeps saying so until it is done', async ({ page }) => {
+  await toPicker(page, 7);
+  await page.goBack();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  const note = page.getByText('Logging out. Keep this page open.');
+  await expect(note).toBeVisible();
+  expect(await warnsOnClose(page)).toBe(true);
+  await expect(note).toHaveCount(0);
+  expect(await warnsOnClose(page)).toBe(false);
+});
+
+test('a log out that finishes late does not move you off the next screen', async ({ page }) => {
+  await toPicker(page, 7);
+  await button(page, 'Cancel').click();
+  await expect(heading(page)).toHaveText('Logging out');
+  await page.goBack();
+  await button(page, 'Make my recap').click();
+  await expect(heading(page)).toHaveText('Log in to Telegram');
+  await expect.poll(() => calls(page)).toContain('destroy');
+  await page.waitForTimeout(500);
+  await expect(heading(page)).toHaveText('Log in to Telegram');
 });
 
 test('says so when the session is ended from another device', async ({ page }) => {

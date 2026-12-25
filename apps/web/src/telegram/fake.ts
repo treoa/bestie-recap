@@ -8,6 +8,7 @@ import {
   type Friend,
   type Gateway,
   type HistoryPage,
+  type PauseListeners,
   type SentCode,
 } from './gateway.ts';
 
@@ -35,7 +36,8 @@ export function connect(): Gateway {
   Object.assign(window, { __fake: { marker: FAKE_MARKER, log } });
   const chat = [...createSampleChat().messages].sort((a, b) => b.timestamp - a.timestamp);
   let digit = '';
-  let pause: (seconds: number) => void = () => {};
+  let listings = 0;
+  const pauses: PauseListeners = { chats: () => {}, history: () => {} };
 
   const codeSent = (): SentCode => ({ route: 'app', next: 'sms', wait: 2 });
   const note = (call: string) => {
@@ -79,6 +81,15 @@ export function connect(): Gateway {
     async *friends() {
       note('friends');
       await Promise.resolve();
+      // 8: the first listing breaks off, the second is made to wait and then finishes.
+      if (digit === '8') {
+        if (listings++ === 0) {
+          yield FRIENDS.slice(0, 1);
+          throw new GatewayError('network');
+        }
+        pauses.chats(2);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
       yield FRIENDS;
     },
     history: (friendId, cursor) => {
@@ -91,7 +102,7 @@ export function connect(): Gateway {
       if (friendId === 4 && from > 0) return new Promise<never>(() => {});
       if (friendId === 6 && from > 0) return Promise.reject(new GatewayError('session-lost'));
       if (friendId === 5 && from === 0) {
-        pause(2);
+        pauses.history(2);
         return new Promise((resolve) => {
           setTimeout(() => {
             resolve(page(0));
@@ -100,12 +111,14 @@ export function connect(): Gateway {
       }
       return Promise.resolve(page(from));
     },
-    onPause: (listener) => {
-      pause = listener;
+    onPause: (during, listener) => {
+      pauses[during] = listener;
     },
     logOut: () => {
       note('logOut');
-      return digit === '6' ? Promise.reject(new GatewayError('network')) : Promise.resolve();
+      if (digit === '6') return Promise.reject(new GatewayError('network'));
+      // 7: a slow connection, to see what the page does while logging out.
+      return new Promise((resolve) => setTimeout(resolve, digit === '7' ? 3000 : 0));
     },
     destroy: () => {
       note('destroy');

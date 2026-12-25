@@ -116,4 +116,6 @@ Not written yet. One thing already known: a `<meta>` policy cannot set
 - Tested in Playwright's Chromium and WebKit on macOS. Not yet on a real phone, in
   real Safari or in Telegram's in-app browser.
 - Sharing needs HTTPS. Over plain HTTP the button saves the image instead.
+- The Telegram library repeats a request that a stalled connection left unanswered,
+  sign-in included, so a poor network can deliver two login codes. Use the newest.
 - The Kazakh stop word list has not been reviewed by a native reader.

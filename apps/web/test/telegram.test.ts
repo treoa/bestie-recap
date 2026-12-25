@@ -4,7 +4,12 @@
 
 import { MemoryStorage, tl, type BaseTelegramClient } from '@mtcute/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GatewayError, type Gateway, type HistoryPage } from '../src/telegram/gateway.ts';
+import {
+  GatewayError,
+  type Gateway,
+  type HistoryPage,
+  type SentCode,
+} from '../src/telegram/gateway.ts';
 import {
   createClient,
   createGateway,
@@ -58,7 +63,7 @@ function stub(answers: Record<string, Answer>) {
     computeSrpParams: async () => ({ _: 'inputCheckPasswordSRP' }),
     destroy: vi.fn(async () => {}),
   };
-  const pauses = { listener: () => {} };
+  const pauses = { chats: () => {}, history: () => {} };
   const gateway = createGateway(client as unknown as BaseTelegramClient, pauses);
   return { gateway, client, calls };
 }
@@ -206,7 +211,10 @@ describe('signing in', () => {
       },
       getApiCredentials: async () => ({ id: 1, hash: 'h' }),
     };
-    const gateway = createGateway(client as unknown as BaseTelegramClient, { listener: () => {} });
+    const gateway = createGateway(client as unknown as BaseTelegramClient, {
+      chats: () => {},
+      history: () => {},
+    });
     const result = expect(gateway.sendCode('+1')).rejects.toEqual(failsWith('network'));
     await vi.advanceTimersByTimeAsync(45_000);
     await result;
@@ -218,8 +226,8 @@ describe('requests Telegram pushes back on', () => {
   /** Runs one request through the real middlewares and counts the attempts. */
   async function attempts(method: string, errors: { errorCode: number; errorMessage: string }[]) {
     vi.useFakeTimers();
-    const paused: number[] = [];
-    const [middleware] = middlewares((seconds) => paused.push(seconds));
+    const paused: [number, string][] = [];
+    const [middleware] = middlewares((seconds, during) => paused.push([seconds, during]));
     let made = 0;
     const context = {
       request: { _: method },
@@ -238,7 +246,7 @@ describe('requests Telegram pushes back on', () => {
   const broken = { errorCode: 500, errorMessage: 'INTERNAL' };
 
   it.each(['auth.sendCode', 'auth.signIn', 'auth.checkPassword', 'account.getPassword'])(
-    'never repeats %s by itself',
+    'adds no waiting or retrying of its own to %s',
     async (method) => {
       expect((await attempts(method, [flood, flood])).made).toBe(1);
       expect((await attempts(method, [broken, broken])).made).toBe(1);
@@ -247,7 +255,16 @@ describe('requests Telegram pushes back on', () => {
 
   it('waits out a pause while reading and says how long it is', async () => {
     const { made, paused, result } = await attempts('messages.getHistory', [flood]);
-    expect({ made, paused, result }).toEqual({ made: 2, paused: [30], result: { _: 'ok' } });
+    expect({ made, paused, result }).toEqual({
+      made: 2,
+      paused: [[30, 'history']],
+      result: { _: 'ok' },
+    });
+  });
+
+  it('tells a pause of the chat list from a pause of one chat', async () => {
+    const { paused } = await attempts('messages.getDialogs', [flood]);
+    expect(paused).toEqual([[30, 'chats']]);
   });
 
   it('retries a server error while reading only a few times', async () => {
@@ -306,7 +323,11 @@ describe('choosing a friend', () => {
   ];
   const since = Date.parse('2026-01-01T00:00:00Z');
 
-  async function list(dialogs: ReturnType<typeof rawDialog>[], dates: Record<number, string>) {
+  async function list(
+    dialogs: ReturnType<typeof rawDialog>[],
+    dates: Record<number, string>,
+    users = people,
+  ) {
     const messages = dialogs.map((dialog) =>
       rawMessage(dialog.topMessage, dialog.peer.userId, dates[dialog.peer.userId] ?? '2026-06-01'),
     );
@@ -314,7 +335,7 @@ describe('choosing a friend', () => {
     const { gateway, calls } = stub({
       'messages.getDialogs': () =>
         asked++ === 0
-          ? { _: 'messages.dialogsSlice', count: 500, dialogs, messages, users: people, chats: [] }
+          ? { _: 'messages.dialogsSlice', count: 500, dialogs, messages, users, chats: [] }
           : { _: 'messages.dialogs', dialogs: [], messages: [], users: [], chats: [] },
     });
     const found = [];
@@ -333,13 +354,85 @@ describe('choosing a friend', () => {
     expect(calls[0]).not.toHaveProperty('folderId', 0);
   });
 
-  it('stops asking at the first chat that was last active before the year', async () => {
-    const { found, calls } = await list(
+  it('keeps looking past an old chat or two', async () => {
+    const { found } = await list(
       [rawDialog(17, 1, { pinned: true }), rawDialog(10, 2), rawDialog(16, 3), rawDialog(15, 4)],
       { 17: '2024-05-05', 16: '2025-12-30' },
     );
+    expect(found.map((friend) => friend.id)).toEqual([10, 15]);
+  });
+
+  it('stops asking after a long run of chats from before the year', async () => {
+    const old = Array.from({ length: 100 }, (_, i) => 100 + i);
+    const dialogs = [10, ...old, 15].map((id, i) => rawDialog(id, i + 1));
+    const dates = Object.fromEntries(old.map((id) => [id, '2025-12-30']));
+    const users = [...people, ...old.map((id) => rawUser(id))];
+    const { found, calls } = await list(dialogs, dates, users);
     expect(found.map((friend) => friend.id)).toEqual([10]);
     expect(calls).toHaveLength(1);
+  });
+
+  it('hands over what it found before a failure, and lists everyone on the next try', async () => {
+    const slice = {
+      _: 'messages.dialogsSlice',
+      count: 500,
+      dialogs: [rawDialog(10, 1)],
+      messages: [rawMessage(1, 10, '2026-06-01')],
+      users: people,
+      chats: [],
+    };
+    const empty = { _: 'messages.dialogs', dialogs: [], messages: [], users: [], chats: [] };
+    let asked = 0;
+    const { gateway } = stub({
+      'messages.getDialogs': () => {
+        asked++;
+        if (asked === 2) throw rpc(400, 'SOMETHING_ODD');
+        return asked === 4 ? empty : slice;
+      },
+    });
+    const found: number[] = [];
+    const listing = async () => {
+      for await (const batch of gateway.friends(since)) found.push(...batch.map(({ id }) => id));
+    };
+    await expect(listing()).rejects.toEqual(failsWith('unknown'));
+    expect(found).toEqual([10]);
+    await listing();
+    expect(found).toEqual([10, 10]);
+  });
+
+  it('counts a conference call, which the library does not name', async () => {
+    let listed = 0;
+    const { gateway } = stub({
+      'messages.getDialogs': () => {
+        const first = listed++ === 0;
+        return {
+          _: 'messages.dialogs',
+          dialogs: first ? [rawDialog(10, 9)] : [],
+          messages: first ? [rawMessage(9, 10, '2026-06-01')] : [],
+          users: people,
+          chats: [],
+        };
+      },
+      'messages.getHistory': () => ({
+        _: 'messages.messages',
+        messages: [
+          {
+            _: 'messageService',
+            id: 8,
+            peerId: { _: 'peerUser', userId: 10 },
+            date: at('2026-05-01'),
+            action: { _: 'messageActionConferenceCall', callId: 1n },
+          },
+        ],
+        users: people,
+        chats: [],
+        topics: [],
+      }),
+    });
+    for await (const batch of gateway.friends(since)) expect(batch).toHaveLength(1);
+    expect((await gateway.history(10, null)).messages).toEqual([
+      { id: 8, timestamp: Date.parse('2026-05-01'), sender: 'friend', kind: 'call' },
+    ]);
   });
 
   it('reads a chat page by page and only ever reads', async () => {
@@ -398,6 +491,7 @@ describe('what is kept of a message', () => {
       action: null,
       media: null,
       forward: null,
+      raw: { _: 'message' },
       text: 'hello',
       ...extra,
     }) as unknown as Parameters<typeof toMessage>[0];
@@ -525,12 +619,73 @@ describe('the session always ends', () => {
     expect(await ending).toBe('logged-out');
   });
 
-  it('logs out nothing when the sign-in never happened', async () => {
-    const { session: live, logOut, destroy } = session({ signIn: async () => 'password' });
-    await live.signIn('1');
+  const refuses = (failure: 'network' | 'code-invalid' | 'unknown', code = '') => async () => {
+    throw new GatewayError(failure, { code });
+  };
+  const code: SentCode = { route: 'app', next: null, wait: 0 };
+
+  it('logs out nothing when no sign-in was ever sent', async () => {
+    const { session: live, logOut, destroy } = session({ sendCode: async () => code });
+    await live.sendCode('+1');
+    expect(live.open).toBe(false);
     expect(await live.end()).toBe('not-signed-in');
     expect(logOut).not.toHaveBeenCalled();
     expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['goes through', async () => {}],
+    ['fails', refuses('network')],
+  ])('ends a login still owed its password, quietly, when that %s', async (_, ends) => {
+    for (const owed of [
+      { sendCode: async () => 'password' as const },
+      { signIn: async () => 'password' as const },
+    ]) {
+      const { session: live, logOut } = session({ ...owed, logOut: ends });
+      if ('signIn' in owed) await live.signIn('1');
+      else await live.sendCode('+1');
+      expect(live.open).toBe(true);
+      expect(await live.end()).toBe('not-signed-in');
+      expect(logOut).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('does not report a failed log out after a plain wrong code', async () => {
+    const { session: live, logOut } = session({
+      signIn: refuses('code-invalid'),
+      logOut: refuses('network'),
+    });
+    await expect(live.signIn('1')).rejects.toEqual(failsWith('code-invalid'));
+    expect(await live.end()).toBe('not-signed-in');
+    expect(logOut).toHaveBeenCalledOnce();
+  });
+
+  it('does report it when an earlier try was never answered', async () => {
+    let tries = 0;
+    const { session: live } = session({
+      signIn: async () => {
+        throw new GatewayError(tries++ === 0 ? 'network' : 'code-invalid');
+      },
+      logOut: refuses('network'),
+    });
+    await expect(live.signIn('1')).rejects.toEqual(failsWith('network'));
+    await expect(live.signIn('1')).rejects.toEqual(failsWith('code-invalid'));
+    expect(await live.end()).toBe('logout-failed');
+  });
+
+  it('takes a failure with no answer from Telegram as maybe signed in', async () => {
+    const { session: live } = session({ signIn: refuses('unknown') });
+    await expect(live.signIn('1')).rejects.toEqual(failsWith('unknown'));
+    expect(await live.end()).toBe('logged-out');
+  });
+
+  it('reads a password still owed at log out as never signed in', async () => {
+    const { session: live } = session({
+      signIn: refuses('network'),
+      logOut: refuses('unknown', 'SESSION_PASSWORD_NEEDED'),
+    });
+    await expect(live.signIn('1')).rejects.toEqual(failsWith('network'));
+    expect(await live.end()).toBe('not-signed-in');
   });
 
   it('says so when logging out fails', async () => {

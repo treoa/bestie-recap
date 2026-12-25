@@ -40,6 +40,7 @@ export const en: Dictionary = {
         'Read only: nothing is sent and nothing is marked as read.',
         'Telegram puts accounts that log in through unofficial apps under observation.',
         'Telegram limits how many times a number can try to log in each day.',
+        'If you close this page before it says you are logged out, end the session yourself in Telegram > Settings > Devices.',
       ],
     },
     code: {
@@ -78,6 +79,8 @@ export const en: Dictionary = {
       title: 'Who is your bestie?',
       search: 'Search by name',
       listing: 'Loading your chats',
+      paused: (time) => `Telegram asked for a pause. Loading goes on in ${time}.`,
+      retry: 'Try again',
       noMatch: 'No one by that name has messages with you from 2026.',
       noChats: 'No private chat has messages from 2026.',
       noMessages: (name) => `There are no messages with ${name} from 2026. Pick someone else.`,
@@ -102,6 +105,7 @@ export const en: Dictionary = {
       loggedOut: 'You are logged out. This page can no longer see your account.',
       show: 'Show my recap',
     },
+    loggingOut: 'Logging out. Keep this page open.',
     logoutFailed:
       'We could not log out. In Telegram, open Settings > Devices and end the session on "Bestie Recap (web)".',
     failure: {

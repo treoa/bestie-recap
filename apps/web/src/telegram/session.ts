@@ -5,11 +5,21 @@ import { GatewayError, type Gateway, type SentCode } from './gateway.ts';
 
 export type Farewell = 'logged-out' | 'logout-failed' | 'not-signed-in';
 
+/** Whether the failure is Telegram's own answer, not a lost connection or our own fault. */
+const answered = (error: unknown) =>
+  error instanceof GatewayError &&
+  error.failure !== 'network' &&
+  !(error.failure === 'unknown' && !error.code);
+
 export class Session {
   readonly #connect: () => Promise<Gateway>;
   #gateway: Promise<Gateway> | null = null;
-  /** 'maybe': a sign-in got no answer, so Telegram may or may not have accepted it. */
-  #signedIn: 'no' | 'maybe' | 'yes' = 'no';
+  /**
+   * How far a login may have got. 'pending': Telegram answered that we are not in, such as
+   * a wrong code or a password still owed. 'maybe': a request that could sign in got no
+   * answer, so Telegram may or may not have accepted it.
+   */
+  #state: 'no' | 'pending' | 'maybe' | 'yes' = 'no';
   /** The sign-in step under way. end() waits for it, or it could sign in after we left. */
   #step: Promise<unknown> = Promise.resolve();
   #farewell: Promise<Farewell> | null = null;
@@ -19,7 +29,12 @@ export class Session {
   }
 
   get signedIn(): boolean {
-    return this.#signedIn === 'yes';
+    return this.#state === 'yes';
+  }
+
+  /** Whether leaving has a login to end at Telegram, finished or not. */
+  get open(): boolean {
+    return this.#state !== 'no';
   }
 
   gateway(): Promise<Gateway> {
@@ -35,12 +50,16 @@ export class Session {
   /** A step that can sign us in, which leaving has to wait for and account for. */
   async #signingIn<T>(step: (gateway: Gateway) => Promise<T>, signsIn: (result: T) => boolean) {
     const running = this.gateway().then(async (gateway) => {
+      const before = this.#state;
+      // Marked before sending: if the answer is lost, we may be signed in and not know.
+      this.#state = 'maybe';
       try {
         const result = await step(gateway);
-        if (signsIn(result)) this.#signedIn = 'yes';
+        this.#state = signsIn(result) ? 'yes' : 'pending';
         return result;
       } catch (error) {
-        if (error instanceof GatewayError && error.failure === 'network') this.#signedIn = 'maybe';
+        // A "no" from Telegram settles it, unless an earlier try was never answered.
+        if (answered(error) && before !== 'maybe') this.#state = 'pending';
         throw error;
       }
     });
@@ -52,7 +71,8 @@ export class Session {
   // wait for it: Cancel stays instant on a bad connection.
   async sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'> {
     const result = await (await this.gateway()).sendCode(phone);
-    if (result === 'signed-in') this.#signedIn = 'yes';
+    if (result === 'signed-in') this.#state = 'yes';
+    else if (result === 'password' && this.#state === 'no') this.#state = 'pending';
     return result;
   }
 
@@ -74,7 +94,7 @@ export class Session {
     );
   }
 
-  /** Logs out if signed in, then drops everything. Safe to call more than once. */
+  /** Ends any login, then drops everything. Safe to call more than once. */
   end(): Promise<Farewell> {
     this.#farewell ??= this.#leave();
     return this.#farewell;
@@ -85,19 +105,25 @@ export class Session {
     const gateway = await this.#gateway?.catch(() => null);
     if (!gateway) return 'not-signed-in';
 
+    const state = this.#state;
     let farewell: Farewell = 'not-signed-in';
-    if (this.#signedIn !== 'no') {
+    if (state !== 'no') {
       try {
         await gateway.logOut();
-        farewell = 'logged-out';
+        if (state !== 'pending') farewell = 'logged-out';
       } catch (error) {
-        const lost = error instanceof GatewayError && error.failure === 'session-lost';
+        const failure = error instanceof GatewayError ? error : null;
         // Telegram no longer knows the session: there is nothing left to end.
-        if (lost) farewell = this.#signedIn === 'yes' ? 'logged-out' : 'not-signed-in';
-        else farewell = 'logout-failed';
+        const gone = failure?.failure === 'session-lost';
+        if (state === 'yes') farewell = gone ? 'logged-out' : 'logout-failed';
+        // The password was still owed, so the unanswered request did not sign us in.
+        else if (state === 'maybe' && !gone && failure?.code !== 'SESSION_PASSWORD_NEEDED') {
+          farewell = 'logout-failed';
+        }
+        // 'pending': Telegram had said we were not in, so there is nothing to report.
       }
     }
-    this.#signedIn = 'no';
+    this.#state = 'no';
     await gateway.destroy().catch(() => {});
     return farewell;
   }

@@ -7,6 +7,7 @@ import { Intro } from './screens/Intro.tsx';
 import { NotConfigured } from './screens/NotConfigured.tsx';
 import { Story } from './screens/Story.tsx';
 import { configured } from './telegram/config.ts';
+import type { Farewell } from './telegram/session.ts';
 
 // Loaded on demand: the demo needs none of the login code.
 const Mine = lazy(() => import('./screens/mine/Mine.tsx'));
@@ -28,6 +29,8 @@ export function App() {
   /** Whether the last finished story was the demo, for what the End screen says. */
   const [endedDemo, setEndedDemo] = useState(true);
   const [stuck, setStuck] = useState(false);
+  /** Log outs not finished yet. Back can leave the login screen while one is running. */
+  const [loggingOut, setLoggingOut] = useState(0);
 
   const showIntro = useCallback(() => {
     // A recap of a real chat does not outlive the visit to it.
@@ -69,14 +72,29 @@ export function App() {
     }
   };
 
-  const logoutFailed = useCallback(() => {
-    setStuck(true);
+  const watchLogout = useCallback((farewell: Promise<Farewell>) => {
+    setLoggingOut((n) => n + 1);
+    void farewell.then((how) => {
+      setLoggingOut((n) => n - 1);
+      if (how === 'logout-failed') setStuck(true);
+    });
   }, []);
+
+  useEffect(() => {
+    if (loggingOut === 0) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [loggingOut]);
 
   if (screen === 'mine') {
     return (
       <Suspense fallback={<main className="page">{t.mine.working}</main>}>
-        <Mine t={t} onExit={home} onStory={openStory} onLogoutFailed={logoutFailed} />
+        <Mine t={t} onExit={home} onStory={openStory} onLogout={watchLogout} />
       </Suspense>
     );
   }
@@ -127,6 +145,7 @@ export function App() {
     <Intro
       t={t}
       warning={stuck ? t.mine.logoutFailed : null}
+      status={loggingOut > 0 ? t.mine.loggingOut : null}
       onDemo={startDemo}
       onMakeMine={() => {
         setStuck(false);

@@ -66,6 +66,8 @@ export interface Dictionary {
       title: string;
       search: string;
       listing: string;
+      paused: (time: string) => string;
+      retry: string;
       noMatch: string;
       noChats: string;
       noMessages: (name: string) => string;
@@ -87,6 +89,7 @@ export interface Dictionary {
       show: string;
     };
     /** Shown whenever we could not end the session ourselves. */
+    loggingOut: string;
     logoutFailed: string;
     failure: Record<Failure, string>;
     errorCode: (code: string) => string;
