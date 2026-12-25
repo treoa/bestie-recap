@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { createSampleChat } from '@bestie/core/sample';
 import {
   CARD_COUNT,
+  NOTHING_STORED,
   card,
   goToTopWord,
   next,
@@ -9,7 +10,9 @@ import {
   saveImage,
   settled,
   startDemo,
+  stored,
   test,
+  watchStorage,
   withoutShareSheet,
 } from './helpers.ts';
 
@@ -48,55 +51,19 @@ test('every request stays on our own origin, and no socket opens', async ({
   expect(requests.length).toBeGreaterThanOrEqual(3);
   expect(elsewhere).toEqual([]);
   expect(sockets).toEqual([]);
+  // The demo does not even download the login screens or the Telegram library.
+  expect(requests.filter((url) => /Mine-|mtcute|\.wasm/.test(url))).toEqual([]);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length))
     .toBe(0);
 });
 
 test('nothing is written to storage or cookies, even briefly', async ({ page, context }) => {
-  await page.addInitScript(() => {
-    const writes: string[] = [];
-    Object.assign(window, { __writes: writes });
-    const watch = (owner: object, method: string) => {
-      const original = Reflect.get(owner, method) as (...args: unknown[]) => unknown;
-      Reflect.set(owner, method, function (this: unknown, ...args: unknown[]) {
-        writes.push(method);
-        return Reflect.apply(original, this, args);
-      });
-    };
-    watch(Storage.prototype, 'setItem');
-    watch(IDBFactory.prototype, 'open');
-    watch(CacheStorage.prototype, 'open');
-    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
-    Object.defineProperty(document, 'cookie', {
-      get: () => cookie?.get?.call(document) as string,
-      set: (value: string) => {
-        writes.push('cookie');
-        cookie?.set?.call(document, value);
-      },
-    });
-  });
+  await watchStorage(page);
   await withoutShareSheet(page);
   await page.goto('/');
   await useEverything(page);
 
-  const left = await page.evaluate(async () => ({
-    writes: (window as unknown as { __writes: string[] }).__writes,
-    local: localStorage.length,
-    session: sessionStorage.length,
-    databases: (await indexedDB.databases()).length,
-    caches: (await caches.keys()).length,
-    cookie: document.cookie,
-    url: location.href.replace(location.origin, ''),
-  }));
-  expect(left).toEqual({
-    writes: [],
-    local: 0,
-    session: 0,
-    databases: 0,
-    caches: 0,
-    cookie: '',
-    url: '/',
-  });
+  expect(await stored(page)).toEqual(NOTHING_STORED);
   expect(await context.cookies()).toEqual([]);
 });
 
@@ -122,10 +89,10 @@ test('the policy is in the page and nothing the demo does violates it', async ({
   const policy = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)?.[1];
   expect(policy?.split('; ')).toEqual([
     "default-src 'none'",
-    "script-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
-    "connect-src 'self'",
+    "connect-src 'self' wss://pluto.web.telegram.org wss://venus.web.telegram.org wss://aurora.web.telegram.org wss://vesta.web.telegram.org wss://flora.web.telegram.org",
     "base-uri 'none'",
     "form-action 'none'",
   ]);

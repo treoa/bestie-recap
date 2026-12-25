@@ -2,6 +2,12 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Runs against the built site, because the Content-Security-Policy only exists there.
 const ORIGIN = 'http://127.0.0.1:4317';
+/** The same site built with a stand-in for Telegram, for walking through the login. */
+export const FAKE_ORIGIN = 'http://127.0.0.1:4318';
+
+const serve = (outDir: string, port: number, mode = 'production') =>
+  `pnpm exec vite build --mode ${mode} --outDir ${outDir} && ` +
+  `pnpm exec vite preview --mode ${mode} --outDir ${outDir} --host 127.0.0.1 --port ${port} --strictPort`;
 
 const phones = { chromium: devices['Pixel 7'], webkit: devices['iPhone 14'] };
 const sizes = [
@@ -27,9 +33,14 @@ export default defineConfig({
       use: { ...phone, viewport },
     })),
   ),
-  webServer: {
-    command: 'pnpm exec vite preview --host 127.0.0.1 --port 4317 --strictPort',
-    url: ORIGIN,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: serve('dist-e2e', 4317),
+      url: ORIGIN,
+      reuseExistingServer: false,
+      // These win over .env.local: a test must never be built with the real app keys.
+      env: { VITE_TG_API_ID: '1', VITE_TG_API_HASH: '0'.repeat(32) },
+    },
+    { command: serve('dist-fake', 4318, 'fake'), url: FAKE_ORIGIN, reuseExistingServer: false },
+  ],
 });

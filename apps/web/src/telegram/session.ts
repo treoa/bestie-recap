@@ -32,7 +32,8 @@ export class Session {
     return this.#gateway;
   }
 
-  async #run<T>(step: (gateway: Gateway) => Promise<T>, signsIn: (result: T) => boolean) {
+  /** A step that can sign us in, which leaving has to wait for and account for. */
+  async #signingIn<T>(step: (gateway: Gateway) => Promise<T>, signsIn: (result: T) => boolean) {
     const running = this.gateway().then(async (gateway) => {
       try {
         const result = await step(gateway);
@@ -47,29 +48,27 @@ export class Session {
     return running;
   }
 
-  sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'> {
-    return this.#run(
-      (gateway) => gateway.sendCode(phone),
-      (result) => result === 'signed-in',
-    );
+  // Asking for a code cannot sign us in (no saved tokens are sent), so leaving does not
+  // wait for it: Cancel stays instant on a bad connection.
+  async sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'> {
+    const result = await (await this.gateway()).sendCode(phone);
+    if (result === 'signed-in') this.#signedIn = 'yes';
+    return result;
   }
 
-  resendCode(): Promise<SentCode> {
-    return this.#run(
-      (gateway) => gateway.resendCode(),
-      () => false,
-    );
+  async resendCode(): Promise<SentCode> {
+    return (await this.gateway()).resendCode();
   }
 
   signIn(code: string): Promise<'password' | 'signed-in'> {
-    return this.#run(
+    return this.#signingIn(
       (gateway) => gateway.signIn(code),
       (result) => result === 'signed-in',
     );
   }
 
   checkPassword(password: string): Promise<void> {
-    return this.#run(
+    return this.#signingIn(
       (gateway) => gateway.checkPassword(password),
       () => true,
     );

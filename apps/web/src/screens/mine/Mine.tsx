@@ -1,0 +1,392 @@
+// A recap of your own chat: log in, pick a friend, read the year, log out. Everything
+// about the login lives in this component's memory and ends when it goes.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { storyPages } from '../../cards/pages.ts';
+import type { Recap } from '../../demo.ts';
+import type { Dictionary } from '../../i18n/dictionary.ts';
+import { GatewayError, type Friend, type SentCode } from '../../telegram/gateway.ts';
+import { loadGateway } from '../../telegram/load.ts';
+import { readYear, type Progress } from '../../telegram/read-year.ts';
+import { Session, type Farewell } from '../../telegram/session.ts';
+import { CodeStep } from './CodeStep.tsx';
+import { Frame, Trouble, type Problem } from './parts.tsx';
+import { PasswordStep } from './PasswordStep.tsx';
+import { PhoneStep } from './PhoneStep.tsx';
+import { PickerStep } from './PickerStep.tsx';
+import { ReadingStep } from './ReadingStep.tsx';
+
+const YEAR = 2026;
+const IDLE_MS = 15 * 60 * 1000;
+
+type StopReason = 'noAccount' | 'emailSetup' | 'sessionLost' | 'idle';
+
+type Step =
+  | { at: 'phone' }
+  | { at: 'code'; phone: string; sent: SentCode; resendAt: number }
+  | { at: 'password'; hint: string | null }
+  | { at: 'picker' }
+  | { at: 'reading'; friend: Friend; progress: Progress }
+  | { at: 'done'; recap: Recap; name: string; farewell: Farewell }
+  | { at: 'leaving' }
+  | { at: 'stopped'; reason: StopReason; farewell: Farewell };
+
+export default function Mine({
+  t,
+  onExit,
+  onStory,
+  onLogoutFailed,
+}: {
+  t: Dictionary;
+  onExit: () => void;
+  onStory: (recap: Recap) => void;
+  onLogoutFailed: () => void;
+}) {
+  const [step, setStep] = useState<Step>({ at: 'phone' });
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [friends, setFriends] = useState<Friend[]>([]);
+  const [listing, setListing] = useState(false);
+  const session = useRef<Session | null>(null);
+  const reading = useRef<AbortController | null>(null);
+  /** Goes up whenever we give up on what is in flight, so late answers are ignored. */
+  const turn = useRef(0);
+
+  const current = () => (session.current ??= new Session(loadGateway));
+
+  const sameTurn = () => {
+    const started = turn.current;
+    return () => turn.current === started;
+  };
+
+  /** Ends the session, logging out if there is something to log out of. */
+  const leave = useCallback(async (): Promise<Farewell> => {
+    turn.current++;
+    reading.current?.abort();
+    const left = session.current;
+    session.current = null;
+    setFriends([]);
+    setListing(false);
+    const farewell = left ? await left.end() : 'not-signed-in';
+    // Told at once: this screen may be gone by the time anyone would look.
+    if (farewell === 'logout-failed') onLogoutFailed();
+    return farewell;
+  }, [onLogoutFailed]);
+
+  const stop = useCallback(
+    async (reason: StopReason) => {
+      setProblem(null);
+      setStep({ at: 'leaving' });
+      const farewell = await leave();
+      setBusy(false);
+      setStep({ at: 'stopped', reason, farewell });
+    },
+    [leave],
+  );
+
+  const fail = async (error: unknown) => {
+    // Anything that is not an answer from Telegram is the code failing to load.
+    const known = error instanceof GatewayError ? error : new GatewayError('network');
+    if (known.failure === 'no-account') await stop('noAccount');
+    else if (known.failure === 'email-setup') await stop('emailSetup');
+    else if (known.failure === 'session-lost') await stop('sessionLost');
+    else {
+      setProblem({
+        failure: known.failure,
+        code: known.code,
+        until: known.seconds ? Date.now() + known.seconds * 1000 : 0,
+      });
+    }
+  };
+
+  /** Runs one sign-in step with the buttons held. */
+  const act = async (work: (still: () => boolean) => Promise<void>) => {
+    const still = sameTurn();
+    setBusy(true);
+    setProblem(null);
+    try {
+      await work(still);
+    } catch (error) {
+      if (still()) await fail(error);
+    } finally {
+      if (still()) setBusy(false);
+    }
+  };
+
+  const list = async () => {
+    const still = sameTurn();
+    setStep({ at: 'picker' });
+    setProblem(null);
+    setFriends([]);
+    setListing(true);
+    try {
+      const gateway = await current().gateway();
+      for await (const batch of gateway.friends(new Date(YEAR, 0, 1).getTime())) {
+        if (!still()) return;
+        setFriends((all) => [...all, ...batch]);
+      }
+    } catch (error) {
+      if (still()) await fail(error);
+    } finally {
+      if (still()) setListing(false);
+    }
+  };
+
+  const askPassword = async (still: () => boolean) => {
+    const gateway = await current().gateway();
+    const hint = await gateway.passwordHint();
+    if (still()) setStep({ at: 'password', hint });
+  };
+
+  const showCode = (phone: string, sent: SentCode) => {
+    setStep({ at: 'code', phone, sent, resendAt: Date.now() + sent.wait * 1000 });
+  };
+
+  const sendCode = (phone: string) =>
+    act(async (still) => {
+      const result = await current().sendCode(phone);
+      if (!still()) return;
+      if (result === 'signed-in') void list();
+      else if (result === 'password') await askPassword(still);
+      else showCode(phone, result);
+    });
+
+  const signIn = (code: string) =>
+    act(async (still) => {
+      const result = await current().signIn(code);
+      if (!still()) return;
+      if (result === 'password') await askPassword(still);
+      else void list();
+    });
+
+  const resend = (phone: string) =>
+    act(async (still) => {
+      const sent = await current().resendCode();
+      if (still()) showCode(phone, sent);
+    });
+
+  const checkPassword = (password: string) =>
+    act(async (still) => {
+      await current().checkPassword(password);
+      if (still()) void list();
+    });
+
+  const pick = async (friend: Friend) => {
+    const still = sameTurn();
+    const abort = new AbortController();
+    reading.current = abort;
+    setProblem(null);
+    setStep({ at: 'reading', friend, progress: { read: 0, month: 12, pausedUntil: 0 } });
+    try {
+      const gateway = await current().gateway();
+      const stats = await readYear(
+        gateway,
+        friend.id,
+        {
+          period: { from: `${YEAR}-01-01`, to: `${YEAR + 1}-01-01` },
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+        (progress) => {
+          if (still()) setStep({ at: 'reading', friend, progress });
+        },
+        abort.signal,
+      );
+      if (!still()) return;
+      if (stats.total === 0) {
+        setStep({ at: 'picker' });
+        setProblem({ failure: 'unknown', code: '', until: 0, emptyChat: friend.name });
+        return;
+      }
+      // Built before leaving, which forgets the name.
+      const recap: Recap = {
+        me: gateway.myName() || t.mine.you,
+        friend: friend.firstName || friend.name,
+        stats,
+        cards: storyPages(stats),
+        demo: false,
+      };
+      // The counts are all we need, so the login ends here, before any card is shown.
+      setStep({ at: 'leaving' });
+      const farewell = await leave();
+      setStep({ at: 'done', recap, name: friend.name, farewell });
+    } catch (error) {
+      if (!still()) return;
+      setStep({ at: 'picker' });
+      await fail(error);
+    }
+  };
+
+  const cancel = async () => {
+    setProblem(null);
+    setStep({ at: 'leaving' });
+    await leave();
+    onExit();
+  };
+
+  // Leaving this screen by any road, browser Back included, ends the session.
+  useEffect(
+    () => () => {
+      void leave();
+    },
+    [leave],
+  );
+
+  const waiting =
+    step.at === 'phone' || step.at === 'code' || step.at === 'password' || step.at === 'picker';
+  useEffect(() => {
+    if (!waiting) return;
+    let active = Date.now();
+    // By the clock, not one long timer: a phone suspends timers while you are elsewhere.
+    const check = () => {
+      if (session.current && Date.now() - active >= IDLE_MS) void stop('idle');
+    };
+    const touch = () => {
+      check();
+      active = Date.now();
+    };
+    const timer = setInterval(check, 5_000);
+    const inputs = ['pointerdown', 'keydown', 'input'] as const;
+    for (const type of inputs) window.addEventListener(type, touch, true);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(timer);
+      for (const type of inputs) window.removeEventListener(type, touch, true);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [waiting, stop]);
+
+  // While signed in, closing the tab would leave the session in the list of devices.
+  const signedIn = step.at === 'picker' || step.at === 'reading';
+  useEffect(() => {
+    if (!signedIn) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [signedIn]);
+
+  const cancelButton = (
+    <button type="button" className="button secondary" onClick={() => void cancel()}>
+      {t.mine.cancel}
+    </button>
+  );
+  const trouble = problem && <Trouble key={problem.until} t={t} problem={problem} />;
+  const waitUntil = problem?.until ?? 0;
+
+  switch (step.at) {
+    case 'phone':
+      return (
+        <Frame key="phone" t={t} title={t.mine.phone.title}>
+          {trouble}
+          <PhoneStep
+            t={t}
+            busy={busy}
+            waitUntil={waitUntil}
+            onSubmit={(phone) => void sendCode(phone)}
+          />
+          {cancelButton}
+        </Frame>
+      );
+    case 'code':
+      return (
+        <Frame key="code" t={t} title={t.mine.code.title}>
+          {trouble}
+          <CodeStep
+            key={step.resendAt}
+            t={t}
+            sent={step.sent}
+            resendAt={step.resendAt}
+            busy={busy}
+            waitUntil={waitUntil}
+            expired={problem?.failure === 'code-expired'}
+            onSubmit={(code) => void signIn(code)}
+            onResend={() => void resend(step.phone)}
+            onNewCode={() => void sendCode(step.phone)}
+            onChangeNumber={() => {
+              setProblem(null);
+              setStep({ at: 'phone' });
+            }}
+          />
+          {cancelButton}
+        </Frame>
+      );
+    case 'password':
+      return (
+        <Frame key="password" t={t} title={t.mine.password.title}>
+          {trouble}
+          <PasswordStep
+            t={t}
+            hint={step.hint}
+            busy={busy}
+            waitUntil={waitUntil}
+            onSubmit={(password) => void checkPassword(password)}
+          />
+          {cancelButton}
+        </Frame>
+      );
+    case 'picker':
+      return (
+        <Frame key="picker" t={t} title={t.mine.picker.title}>
+          {trouble}
+          <PickerStep
+            t={t}
+            friends={friends}
+            listing={listing}
+            onPick={(friend) => void pick(friend)}
+          />
+          {cancelButton}
+        </Frame>
+      );
+    case 'reading':
+      return (
+        <Frame key="reading" t={t} title={t.mine.reading.title(step.friend.name)}>
+          <ReadingStep t={t} progress={step.progress} />
+          {cancelButton}
+        </Frame>
+      );
+    case 'leaving':
+      return (
+        <Frame key="leaving" t={t} title={t.mine.reading.leaving}>
+          <p role="status">{t.mine.working}</p>
+        </Frame>
+      );
+    case 'done':
+      return (
+        <Frame key="done" t={t} title={t.mine.done.title}>
+          <p className="lead">
+            {t.mine.done.read(
+              step.recap.stats.total,
+              step.recap.stats.total.toLocaleString(t.locale),
+              step.name,
+            )}
+          </p>
+          <p className={step.farewell === 'logout-failed' ? 'trouble' : 'hint'} role="status">
+            {step.farewell === 'logout-failed' ? t.mine.logoutFailed : t.mine.done.loggedOut}
+          </p>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              onStory(step.recap);
+            }}
+          >
+            {t.mine.done.show}
+          </button>
+        </Frame>
+      );
+    case 'stopped':
+      return (
+        <Frame key="stopped" t={t} title={t.mine.stopped[step.reason].title}>
+          <p className="lead">{t.mine.stopped[step.reason].body}</p>
+          {step.farewell === 'logout-failed' && <p className="trouble">{t.mine.logoutFailed}</p>}
+          {step.farewell === 'logged-out' && <p className="hint">{t.mine.stopped.loggedOut}</p>}
+          <button type="button" className="button primary" onClick={onExit}>
+            {t.mine.stopped.startOver}
+          </button>
+        </Frame>
+      );
+  }
+}

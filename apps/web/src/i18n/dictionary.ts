@@ -1,3 +1,5 @@
+import type { CodeRoute, Failure } from '../telegram/gateway.ts';
+
 // The shape every language has to fill. Sentences with a name or a number are functions,
 // not templates, so a language can reorder words or avoid gendered verb forms.
 //
@@ -27,12 +29,78 @@ export interface Dictionary {
     tryDemo: string;
     makeMine: string;
   };
-  notBuilt: {
-    title: string;
-    body: string;
-    warning: string;
-    tryDemo: string;
+  /** Everything between "Make my recap" and the cards. */
+  mine: {
+    cancel: string;
     back: string;
+    working: string;
+    notSetUp: { title: string; body: string };
+    phone: {
+      title: string;
+      lead: string;
+      country: string;
+      number: string;
+      target: (number: string) => string;
+      send: string;
+      before: string[];
+    };
+    code: {
+      title: string;
+      sent: Record<CodeRoute, string>;
+      field: string;
+      submit: string;
+      resend: Partial<Record<CodeRoute, string>> & { other: string };
+      resendIn: (seconds: string) => string;
+      newCode: string;
+      changeNumber: string;
+    };
+    password: {
+      title: string;
+      lead: string;
+      hint: (hint: string) => string;
+      field: string;
+      show: string;
+      submit: string;
+    };
+    picker: {
+      title: string;
+      search: string;
+      listing: string;
+      noMatch: string;
+      noChats: string;
+      noMessages: (name: string) => string;
+    };
+    reading: {
+      title: (name: string) => string;
+      month: (month: string) => string;
+      /** The whole sentence, since the noun follows the number. */
+      count: (count: number, formatted: string) => string;
+      paused: (time: string) => string;
+      slow: string;
+      keepOpen: string;
+      leaving: string;
+    };
+    done: {
+      title: string;
+      read: (count: number, formatted: string, name: string) => string;
+      loggedOut: string;
+      show: string;
+    };
+    /** Shown whenever we could not end the session ourselves. */
+    logoutFailed: string;
+    failure: Record<Failure, string>;
+    errorCode: (code: string) => string;
+    floodWait: (time: string) => string;
+    stopped: {
+      noAccount: { title: string; body: string };
+      emailSetup: { title: string; body: string };
+      sessionLost: { title: string; body: string };
+      idle: { title: string; body: string };
+      loggedOut: string;
+      startOver: string;
+    };
+    /** When the saved contact has no name to show. */
+    you: string;
   };
   story: {
     label: string;
@@ -64,6 +132,12 @@ export interface Dictionary {
     points: string[];
     again: string;
     home: string;
+  };
+  /** The last screen after a recap of a real chat. */
+  endMine: {
+    title: string;
+    lead: string;
+    points: string[];
   };
   framed: string;
   failed: string;

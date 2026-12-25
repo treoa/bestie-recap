@@ -88,6 +88,53 @@ export async function withoutShareSheet(page: Page) {
   });
 }
 
+/** Notes every attempt to write to storage or cookies, even one undone straight away. */
+export async function watchStorage(page: Page) {
+  await page.addInitScript(() => {
+    const writes: string[] = [];
+    Object.assign(window, { __writes: writes });
+    const watch = (owner: object, method: string) => {
+      const original = Reflect.get(owner, method) as (...args: unknown[]) => unknown;
+      Reflect.set(owner, method, function (this: unknown, ...args: unknown[]) {
+        writes.push(method);
+        return Reflect.apply(original, this, args);
+      });
+    };
+    watch(Storage.prototype, 'setItem');
+    watch(IDBFactory.prototype, 'open');
+    watch(CacheStorage.prototype, 'open');
+    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    Object.defineProperty(document, 'cookie', {
+      get: () => cookie?.get?.call(document) as string,
+      set: (value: string) => {
+        writes.push('cookie');
+        cookie?.set?.call(document, value);
+      },
+    });
+  });
+}
+
+export const stored = (page: Page) =>
+  page.evaluate(async () => ({
+    writes: (window as unknown as { __writes: string[] }).__writes,
+    local: localStorage.length,
+    session: sessionStorage.length,
+    databases: (await indexedDB.databases()).length,
+    caches: (await caches.keys()).length,
+    cookie: document.cookie,
+    url: location.href.replace(location.origin, ''),
+  }));
+
+export const NOTHING_STORED = {
+  writes: [],
+  local: 0,
+  session: 0,
+  databases: 0,
+  caches: 0,
+  cookie: '',
+  url: '/',
+};
+
 /** Records the source of everything painted onto a canvas, which is what gets exported. */
 export async function recordExports(page: Page) {
   await page.addInitScript(() => {

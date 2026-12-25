@@ -8,7 +8,7 @@ const noStorage = ['localStorage', 'sessionStorage', 'indexedDB'];
 const noNetwork = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'];
 
 export default defineConfig(
-  globalIgnores(['**/dist/**', '**/test-results/**', '**/playwright-report/**']),
+  globalIgnores(['**/dist/**', '**/dist-*/**', '**/test-results/**', '**/playwright-report/**']),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {

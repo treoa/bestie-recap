@@ -59,7 +59,7 @@ export function Story(props: StoryProps) {
         friend: recap.friend,
         choice,
         t,
-        demo: true,
+        demo: recap.demo,
         showTopWord,
       }),
     [recap, choice, t, showTopWord],
@@ -74,10 +74,11 @@ export function Story(props: StoryProps) {
     if (!svg || !id) return;
     let stale = false;
     const year = recap.stats.period.from.slice(0, 4);
+    const name = recap.demo ? 'bestie-recap-demo' : 'bestie-recap';
     svgToPng(svg).then(
       (blob) => {
         if (stale) return;
-        setReady({ svg, file: pngFile(blob, `bestie-recap-demo-${year}-${id}.png`) });
+        setReady({ svg, file: pngFile(blob, `${name}-${year}-${id}.png`) });
         setFailed(null);
       },
       () => {
@@ -158,7 +159,7 @@ export function Story(props: StoryProps) {
           ))}
         </div>
         <div className="story-bar">
-          <span className="badge">{t.story.demoBadge}</span>
+          {recap.demo && <span className="badge">{t.story.demoBadge}</span>}
           <button
             type="button"
             className="chip"

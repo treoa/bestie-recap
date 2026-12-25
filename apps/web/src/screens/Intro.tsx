@@ -4,10 +4,12 @@ import { useFocusOnMount } from './useFocusOnMount.ts';
 
 export function Intro({
   t,
+  warning,
   onDemo,
   onMakeMine,
 }: {
   t: Dictionary;
+  warning: string | null;
   onDemo: () => void;
   onMakeMine: () => void;
 }) {
@@ -20,6 +22,11 @@ export function Intro({
         {t.appName}
       </h1>
       <p className="lead">{t.intro.tagline}</p>
+      {warning && (
+        <p className="trouble" role="alert">
+          {warning}
+        </p>
+      )}
       <div className="stack">
         <button type="button" className="button primary" onClick={onDemo}>
           {t.intro.tryDemo}

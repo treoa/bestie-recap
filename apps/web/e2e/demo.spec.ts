@@ -25,11 +25,20 @@ test('the intro states what this is and offers both ways in', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeInViewport();
 });
 
-test('"Make my recap" says login is not built, and fakes nothing', async ({ page }) => {
+test('"Make my recap" connects to nothing until a code is asked for', async ({ page }) => {
+  const requests: string[] = [];
+  const sockets: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+  page.on('websocket', (socket) => sockets.push(socket.url()));
+
   await page.getByRole('button', { name: 'Make my recap' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Login is not built yet');
-  await expect(page.locator('input, form, select, textarea, [role="progressbar"]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Log in to Telegram');
+  await expect(page.getByRole('button', { name: 'Send code' })).toBeDisabled();
+  // Not even the Telegram library has been fetched.
+  expect(requests.filter((url) => /mtcute|\.wasm/.test(url))).toEqual([]);
+  expect(sockets).toEqual([]);
+
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeVisible();
 });
 

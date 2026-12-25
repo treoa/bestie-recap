@@ -1,15 +1,22 @@
-import { useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { NameChoice } from './cards/context.ts';
 import { buildDemoRecap, type Recap } from './demo.ts';
 import { en as t } from './i18n/en.ts';
 import { End } from './screens/End.tsx';
 import { Intro } from './screens/Intro.tsx';
-import { NotBuilt } from './screens/NotBuilt.tsx';
+import { NotConfigured } from './screens/NotConfigured.tsx';
 import { Story } from './screens/Story.tsx';
+import { configured } from './telegram/config.ts';
 
-type Screen = 'intro' | 'not-built' | 'story' | 'end' | 'failed';
+// Loaded on demand: the demo needs none of the login code.
+const Mine = lazy(() => import('./screens/mine/Mine.tsx'));
+
+type Screen = 'intro' | 'mine' | 'not-set-up' | 'story' | 'end' | 'failed';
 
 const REAL_NAME: NameChoice = { mode: 'real', nickname: '' };
+
+/** One history entry stands for "somewhere past the intro", so Back returns to it. */
+const pastIntro = () => (history.state as { inside?: boolean } | null)?.inside === true;
 
 // All state lives here, in memory. A reload forgets everything, which is the point.
 export function App() {
@@ -18,25 +25,61 @@ export function App() {
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState(REAL_NAME);
   const [showTopWord, setShowTopWord] = useState(false);
+  /** Whether the last finished story was the demo, for what the End screen says. */
+  const [endedDemo, setEndedDemo] = useState(true);
+  const [stuck, setStuck] = useState(false);
 
-  const startDemo = () => {
-    try {
-      setRecap(recap ?? buildDemoRecap());
-    } catch {
-      // Nothing is logged: in real mode an error could carry chat content.
-      setScreen('failed');
-      return;
-    }
-    setIndex(0);
-    setChoice(REAL_NAME);
-    setShowTopWord(false);
-    setScreen('story');
+  const showIntro = useCallback(() => {
+    // A recap of a real chat does not outlive the visit to it.
+    setRecap((kept) => (kept?.demo ? kept : null));
+    setScreen('intro');
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('popstate', showIntro);
+    return () => {
+      window.removeEventListener('popstate', showIntro);
+    };
+  }, [showIntro]);
+
+  const enter = (next: Screen) => {
+    if (!pastIntro()) history.pushState({ inside: true }, '');
+    setScreen(next);
   };
 
   const home = () => {
-    setScreen('intro');
+    if (pastIntro()) history.back();
+    else showIntro();
   };
 
+  const openStory = (of: Recap) => {
+    setRecap(of);
+    setIndex(0);
+    setChoice(REAL_NAME);
+    setShowTopWord(false);
+    enter('story');
+  };
+
+  const startDemo = () => {
+    try {
+      openStory(recap?.demo ? recap : buildDemoRecap());
+    } catch {
+      // Nothing is logged: in real mode an error could carry chat content.
+      setScreen('failed');
+    }
+  };
+
+  const logoutFailed = useCallback(() => {
+    setStuck(true);
+  }, []);
+
+  if (screen === 'mine') {
+    return (
+      <Suspense fallback={<main className="page">{t.mine.working}</main>}>
+        <Mine t={t} onExit={home} onStory={openStory} onLogoutFailed={logoutFailed} />
+      </Suspense>
+    );
+  }
   if (screen === 'story' && recap) {
     return (
       <Story
@@ -50,6 +93,9 @@ export function App() {
         onShowTopWord={setShowTopWord}
         onClose={home}
         onFinish={() => {
+          setEndedDemo(recap.demo);
+          // The end of a real recap clears it, as the End screen says.
+          if (!recap.demo) setRecap(null);
           setScreen('end');
         }}
       />
@@ -59,6 +105,8 @@ export function App() {
     return (
       <End
         t={t}
+        demo={endedDemo}
+        stuck={stuck}
         onAgain={() => {
           setIndex(0);
           setScreen('story');
@@ -67,7 +115,7 @@ export function App() {
       />
     );
   }
-  if (screen === 'not-built') return <NotBuilt t={t} onDemo={startDemo} onBack={home} />;
+  if (screen === 'not-set-up') return <NotConfigured t={t} onDemo={startDemo} onBack={home} />;
   if (screen === 'failed') {
     return (
       <main className="page">
@@ -78,9 +126,11 @@ export function App() {
   return (
     <Intro
       t={t}
+      warning={stuck ? t.mine.logoutFailed : null}
       onDemo={startDemo}
       onMakeMine={() => {
-        setScreen('not-built');
+        setStuck(false);
+        enter(configured ? 'mine' : 'not-set-up');
       }}
     />
   );
