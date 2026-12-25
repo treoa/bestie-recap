@@ -1,0 +1,90 @@
+// What the screens need from Telegram, and nothing more. mtcute.ts is the real one, fake.ts
+// stands in for it in tests. Every method only reads, apart from signing in and out.
+
+import type { Message } from '@bestie/core';
+
+/** Where the login code went. */
+export type CodeRoute =
+  | 'app'
+  | 'sms'
+  | 'call'
+  | 'flash_call'
+  | 'missed_call'
+  | 'email'
+  | 'fragment'
+  | 'word'
+  | 'other';
+
+export interface SentCode {
+  route: CodeRoute;
+  /** Where a resend would go, null when none is offered. */
+  next: CodeRoute | null;
+  /** Seconds before a resend is allowed. */
+  wait: number;
+}
+
+export interface Friend {
+  id: number;
+  /** As saved in the user's contacts. */
+  name: string;
+  firstName: string;
+}
+
+export interface Cursor {
+  id: number;
+  date: number;
+}
+
+export interface HistoryPage {
+  /** Newest first. Service messages other than calls are already left out. */
+  messages: Message[];
+  /** Pass back for the next older page, null when there is none. */
+  next: Cursor | null;
+}
+
+export type Failure =
+  | 'phone-invalid'
+  | 'phone-banned'
+  | 'no-account'
+  | 'code-invalid'
+  | 'code-expired'
+  | 'no-resend'
+  | 'password-invalid'
+  | 'email-setup'
+  | 'flood'
+  | 'session-lost'
+  | 'network'
+  | 'unknown';
+
+export class GatewayError extends Error {
+  readonly failure: Failure;
+  /** For 'flood': how long Telegram asked for, 0 when it did not say. */
+  readonly seconds: number;
+  /** Telegram's error name, shown for failures we have no sentence for. */
+  readonly code: string;
+
+  constructor(failure: Failure, detail: { seconds?: number; code?: string } = {}) {
+    super(failure);
+    this.name = 'GatewayError';
+    this.failure = failure;
+    this.seconds = detail.seconds ?? 0;
+    this.code = detail.code ?? '';
+  }
+}
+
+export interface Gateway {
+  sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'>;
+  resendCode(): Promise<SentCode>;
+  signIn(code: string): Promise<'password' | 'signed-in'>;
+  passwordHint(): Promise<string | null>;
+  checkPassword(password: string): Promise<void>;
+  /** The signed-in user's first name. */
+  myName(): string;
+  /** People with a private chat that has messages since `since`, newest first, in batches. */
+  friends(since: number): AsyncIterable<Friend[]>;
+  history(friendId: number, cursor: Cursor | null): Promise<HistoryPage>;
+  /** Called with the seconds whenever a read has to pause for Telegram, then resumes. */
+  onPause(listener: (seconds: number) => void): void;
+  logOut(): Promise<void>;
+  destroy(): Promise<void>;
+}
