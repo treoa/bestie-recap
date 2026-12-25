@@ -43,7 +43,13 @@ apps/web        Vite and React, static output
 ```
 
 Card images are plain SVG built by functions in `apps/web/src/cards`, so the screen
-and the exported PNG cannot differ.
+and the exported PNG cannot differ. The story is a cover page followed by the cards.
+
+An SVG image cannot load page fonts, so card lettering is drawn as outlines taken from
+Montserrat (SIL Open Font License, `apps/web/src/cards/OFL.txt`). The outlines are in
+the generated file `glyphs.ts`; `apps/web/scripts/build_glyphs.py` rebuilds it. Emoji
+and scripts other than Latin and Russian or Kazakh Cyrillic use the device's own font.
+All artwork on the cards is drawn in code.
 
 ## How the numbers are defined
 

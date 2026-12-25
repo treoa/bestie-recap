@@ -49,25 +49,25 @@ export function splitBar(
   );
   const percent = shares(ctx, me, friend);
 
-  const part = (x: number, width: number, fill: string, label: string) => {
+  const part = (x: number, width: number, fill: string, ink: string, label: string) => {
     if (width <= 0) return '';
     const fits = width >= 170;
     return (
-      `<rect x="${round(x)}" y="${y}" width="${round(width)}" height="${height}" rx="${Math.min(24, width / 2)}" fill="${fill}"/>` +
+      `<rect x="${round(x)}" y="${y}" width="${round(width)}" height="${height}" fill="${fill}"/>` +
       (fits
         ? text(round(x + width / 2), y + 84, label, {
             size: 56,
-            weight: 800,
+            weight: 900,
             anchor: 'middle',
-            fill: theme.onSeries,
+            fill: ink,
           })
         : '')
     );
   };
 
   return (
-    part(MARGIN, meWidth, theme.me, percent.me) +
-    part(MARGIN + meWidth + gap, room - meWidth, theme.friend, percent.friend)
+    part(MARGIN, meWidth, theme.me, theme.onMe, percent.me) +
+    part(MARGIN + meWidth + gap, room - meWidth, theme.friend, theme.onFriend, percent.friend)
   );
 }
 
@@ -80,20 +80,19 @@ export function legendRow(
   value: string,
 ): string {
   return [
-    `<circle cx="${MARGIN + 24}" cy="${y - 19}" r="24" fill="${color}"/>`,
+    `<rect x="${MARGIN}" y="${y - 44}" width="48" height="48" fill="${color}"/>`,
     text(MARGIN + 74, y, name, {
-      size: 60,
-      weight: 700,
+      size: 56,
       fill: theme.ink,
-      maxWidth: 540,
-      minSize: 52,
+      maxWidth: 480,
+      minSize: 48,
     }),
     text(WIDTH - MARGIN, y, value, {
-      size: 60,
-      weight: 500,
+      size: 56,
+      weight: 900,
       fill: theme.ink,
       anchor: 'end',
-      maxWidth: 260,
+      maxWidth: 250,
     }),
   ].join('');
 }

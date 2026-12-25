@@ -14,7 +14,7 @@ export function Intro({
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
     <main className="page">
-      <img className="hero" src={heroImage} alt="" width={1080} height={470} />
+      <img className="hero" src={heroImage} alt="" width={1080} height={520} />
       <p className="eyebrow">{t.intro.kicker}</p>
       <h1 ref={heading} tabIndex={-1}>
         {t.appName}

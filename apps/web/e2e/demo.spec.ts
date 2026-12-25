@@ -3,7 +3,7 @@ import {
   CARD_COUNT,
   card,
   cardSvg,
-  goTo,
+  goToTopWord,
   next,
   position,
   settled,
@@ -46,7 +46,7 @@ test('the demo walks every card, labelled as a demo, to the end screen', async (
     const alt = (await card(page).getAttribute('alt')) ?? '';
     expect(alt.length).toBeGreaterThan(20);
     const svg = await cardSvg(page);
-    expect(svg).toContain('>DEMO</text>');
+    expect(svg).toContain('data-text="DEMO"');
     expect(
       await card(page).evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]),
     ).toEqual([1080, 1920]);
@@ -168,7 +168,7 @@ test('everything fits the screen without the bars covering the card', async ({ p
     }));
   expect((await fits()).x).toBeLessThanOrEqual(0);
   await startDemo(page);
-  await goTo(page, 11);
+  await goToTopWord(page);
   await expect(page.getByRole('checkbox')).toBeInViewport({ ratio: 1 });
 
   const { x, y } = await fits();

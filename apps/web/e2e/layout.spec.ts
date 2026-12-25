@@ -1,6 +1,6 @@
 // Text fitting works from estimated widths, so measure the real glyphs in each engine.
 import { expect } from '@playwright/test';
-import { allCards, build, everything, hugeStats } from '../test/helpers.ts';
+import { build, everything, hugeStats } from '../test/helpers.ts';
 import { test } from './helpers.ts';
 
 const cases = {
@@ -28,18 +28,23 @@ const cases = {
 
 for (const [label, context] of Object.entries(cases)) {
   test(`text stays on the card and apart: ${label}`, async ({ page }) => {
-    for (const { id, svg } of everything(context, allCards)) {
+    for (const { id, svg } of everything(context)) {
       const report = await page.evaluate((markup) => {
         const parsed = new DOMParser().parseFromString(markup, 'image/svg+xml');
         if (parsed.querySelector('parsererror')) return { wellFormed: false, faults: [] };
+        const faults: string[] = [];
 
         document.body.style.margin = '0';
         document.body.innerHTML = markup;
-        const boxes = Array.from(document.querySelectorAll('svg text'), (node) => {
-          const rect = node.getBoundingClientRect();
-          return { value: node.textContent, rect };
-        });
-        const faults: string[] = [];
+        // Lettering is a group of outlines; ornament is allowed to run off the card.
+        const nodes = document.querySelectorAll('svg text, svg g[data-text]');
+        const boxes = Array.from(nodes)
+          .filter((node) => !node.hasAttribute('data-decor'))
+          .map((node) => ({
+            value: node.getAttribute('data-text') ?? node.textContent,
+            rect: node.getBoundingClientRect(),
+          }));
+        if (boxes.length < 5) faults.push(`only ${boxes.length} strings found`);
         for (const { value, rect } of boxes) {
           if (rect.left < 40 || rect.right > 1040 || rect.top < 0 || rect.bottom > 1920) {
             faults.push(`outside: "${value}" ${Math.round(rect.left)}..${Math.round(rect.right)}`);

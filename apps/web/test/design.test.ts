@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { themes } from '../src/cards/theme.ts';
+import { BLACK, ORANGE, PAPER, WHITE, themes } from '../src/cards/theme.ts';
 import { plural } from '../src/i18n/dictionary.ts';
 import { en } from '../src/i18n/en.ts';
 import { formatters } from '../src/i18n/format.ts';
@@ -22,22 +22,23 @@ describe('card colours meet WCAG AA', () => {
     for (const background of theme.bg) {
       expect(contrast(theme.ink, background), 'ink').toBeGreaterThanOrEqual(4.5);
       expect(contrast(theme.soft, background), 'soft').toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.accent, background), 'accent').toBeGreaterThanOrEqual(4.5);
+      // Large text only, which the card tests enforce.
+      expect(contrast(theme.accent, background), 'accent').toBeGreaterThanOrEqual(3);
       // Bars and segments are graphics, which need 3:1.
       expect(contrast(theme.me, background), 'me').toBeGreaterThanOrEqual(3);
       expect(contrast(theme.friend, background), 'friend').toBeGreaterThanOrEqual(3);
       expect(contrast(theme.muted, background), 'muted').toBeGreaterThanOrEqual(3);
     }
-    expect(contrast(theme.onSeries, theme.me), 'label on me').toBeGreaterThanOrEqual(4.5);
-    expect(contrast(theme.onSeries, theme.friend), 'label on friend').toBeGreaterThanOrEqual(4.5);
+    // Labels inside bars are set large.
+    expect(contrast(theme.onMe, theme.me), 'label on me').toBeGreaterThanOrEqual(3);
+    expect(contrast(theme.onFriend, theme.friend), 'label on friend').toBeGreaterThanOrEqual(3);
   });
 
-  it('on the paper panels too', () => {
-    for (const paper of ['#fff5e6', '#fff8ee']) {
-      expect(contrast(themes.tangerine.ink, paper)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(themes.tangerine.soft, paper)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast('#a5380a', paper)).toBeGreaterThanOrEqual(4.5);
-    }
+  it('on the frame around the poster too', () => {
+    expect(contrast(BLACK, PAPER)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast('#3d3833', PAPER)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(BLACK, ORANGE), 'page tag').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(WHITE, BLACK), 'demo tag').toBeGreaterThanOrEqual(4.5);
   });
 });
 

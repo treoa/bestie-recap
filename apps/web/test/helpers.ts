@@ -1,7 +1,14 @@
 import { availableCards, computeRecap, type CardId, type RecapStats } from '@bestie/core';
 import { createSampleChat } from '@bestie/core/sample';
 import { expected } from '../../../packages/core/test/fixture.ts';
-import { createCardContext, describeCard, renderCard, type NameMode } from '../src/cards/index.ts';
+import {
+  createCardContext,
+  describeCard,
+  renderCard,
+  storyPages,
+  type NameMode,
+  type StoryPage,
+} from '../src/cards/index.ts';
 import { en } from '../src/i18n/en.ts';
 
 export const sample = createSampleChat();
@@ -10,6 +17,11 @@ export const sampleStats = computeRecap(sample.messages, {
   timeZone: sample.timeZone,
 });
 export const allCards: CardId[] = availableCards(sampleStats);
+export const allPages: StoryPage[] = storyPages(sampleStats);
+
+/** Whether the picture draws exactly this string, as outlines or as SVG text. */
+export const shows = (svg: string, value: string) =>
+  svg.includes(`data-text="${value}"`) || svg.includes(`>${value}</text>`);
 
 /** The hand-worked stats from core, pushed to sizes that strain the layout. */
 export const hugeStats: RecapStats = {
@@ -53,7 +65,7 @@ export function build(
 }
 
 /** Every card's picture and description together: what could ever leave the page. */
-export function everything(context: ReturnType<typeof build>, cards = allCards) {
+export function everything(context: ReturnType<typeof build>, cards = allPages) {
   return cards.map((id) => ({
     id,
     svg: renderCard(id, context),

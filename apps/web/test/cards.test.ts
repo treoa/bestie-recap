@@ -2,26 +2,47 @@ import { availableCards, computeRecap } from '@bestie/core';
 import { describe, expect, it } from 'vitest';
 import { describeCard, renderCard } from '../src/cards/index.ts';
 import { CONTENT_WIDTH, cleanText, estimateWidth, fitText } from '../src/cards/svg.ts';
+import { LARGE_TEXT, themes } from '../src/cards/theme.ts';
 import { en } from '../src/i18n/en.ts';
-import { allCards, build, everything, hugeStats, sample } from './helpers.ts';
+import { allCards, allPages, build, everything, hugeStats, sample, shows } from './helpers.ts';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
+const decode = (value: string) =>
+  value.replace(/&(\w+);/g, (match, name: string) => ENTITIES[name] ?? match);
+
+/** Every drawn string that carries meaning, outlined or not. Ornament is left out. */
 function textElements(svg: string) {
-  return Array.from(svg.matchAll(/<text ([^>]*)>([^<]*)<\/text>/g), ([, attributes, content]) => {
-    const attribute = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(attributes ?? '')?.[1];
-    return {
-      size: Number(attribute('font-size')),
-      weight: Number(attribute('font-weight')),
-      spacing: Number(attribute('letter-spacing') ?? 0),
-      content: (content ?? '').replace(/&(\w+);/g, (match, name: string) => ENTITIES[name] ?? match),
-    };
-  });
+  const pattern = /<g data-text="([^"]*)" ([^>]*)>|<text ([^>]*)>([^<]*)<\/text>/g;
+  return Array.from(svg.matchAll(pattern))
+    .map(([, outlined, groupAttributes, textAttributes, textContent]) => {
+      const attributes = groupAttributes ?? textAttributes ?? '';
+      const attribute = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(attributes)?.[1];
+      const size = Number(attribute('data-size') ?? attribute('font-size'));
+      const content = decode(outlined ?? textContent ?? '');
+      const drawn = attribute('data-width');
+      return {
+        content,
+        size,
+        fill: attribute('fill') ?? '',
+        decor: attributes.includes('data-decor'),
+        width: drawn
+          ? Number(drawn)
+          : estimateWidth(
+              content,
+              size,
+              Number(attribute('font-weight')),
+              Number(attribute('letter-spacing') ?? 0),
+            ),
+      };
+    })
+    .filter((element) => !element.decor);
 }
 
 describe('card renderers', () => {
-  it('cover all thirteen cards with the demo chat', () => {
+  it('cover all thirteen cards with the demo chat, after a cover page', () => {
     expect(allCards).toHaveLength(13);
+    expect(allPages).toEqual(['cover', ...allCards]);
   });
 
   it('draw a self-contained 1080x1920 SVG with nothing the CSP or a canvas would reject', () => {
@@ -31,8 +52,8 @@ describe('card renderers', () => {
       );
       expect(svg, id).toMatch(/<\/svg>$/);
       expect(svg, id).not.toMatch(/<style|\sstyle=|<script|<foreignObject|<image|href=|@import/i);
-      // The only url() allowed points inside the same document.
-      expect(svg.match(/url\([^)]*\)/g), id).toEqual(['url(#bg)']);
+      // Every url() points inside the same document.
+      for (const url of svg.match(/url\([^)]*\)/g) ?? []) expect(url, id).toMatch(/^url\(#[a-z]+\)$/);
       expect(svg, id).not.toMatch(/undefined|NaN|\[object|Infinity/);
       expect(alt.length, id).toBeGreaterThan(20);
       expect(alt, id).not.toMatch(/undefined|NaN|\[object/);
@@ -40,13 +61,13 @@ describe('card renderers', () => {
   });
 
   it('give the same picture every time', () => {
-    for (const id of allCards) expect(renderCard(id, build())).toBe(renderCard(id, build()));
+    for (const id of allPages) expect(renderCard(id, build())).toBe(renderCard(id, build()));
   });
 
   it('stamp every demo card, and only demo cards', () => {
     for (const { id, svg } of everything(build({ demo: true }))) {
-      expect(svg, id).toContain(`>${en.card.demoStamp}</text>`);
-      expect(svg, id).toContain(`>${en.card.demoFooter}</text>`);
+      expect(shows(svg, en.card.demoStamp), id).toBe(true);
+      expect(shows(svg, en.card.demoFooter), id).toBe(true);
     }
     for (const { id, svg } of everything(build({ demo: false }))) {
       expect(svg, id).not.toContain('DEMO');
@@ -87,12 +108,12 @@ describe('thin and lopsided data', () => {
     for (const { id, svg, alt } of everything(build({ stats: monologue }), cards)) {
       expect(svg + alt, id).not.toMatch(/undefined|NaN|\[object|Infinity/);
     }
-    expect(renderCard('starters', build({ stats: monologue }))).toContain('>100%</text>');
+    expect(shows(renderCard('starters', build({ stats: monologue })), '100%')).toBe(true);
   });
 
   it('counts a single message in the singular, in pictures and descriptions', () => {
     const one = { ...hugeStats, total: 1, bySender: { me: 1, friend: 0 } };
-    expect(renderCard('totals', build({ stats: one }))).toContain('>message</text>');
+    expect(shows(renderCard('totals', build({ stats: one })), 'message')).toBe(true);
     expect(describeCard('totals', build({ stats: one }))).toMatch(/^1 message in 2026\./);
   });
 
@@ -158,8 +179,7 @@ describe('long names and large numbers', () => {
       build({ me, friend, stats: hugeStats, showTopWord: true }),
     )) {
       for (const element of textElements(svg)) {
-        const width = estimateWidth(element.content, element.size, element.weight, element.spacing);
-        expect(width, `${id}: ${element.content}`).toBeLessThanOrEqual(CONTENT_WIDTH);
+        expect(element.width, `${id}: ${element.content}`).toBeLessThanOrEqual(CONTENT_WIDTH);
         expect(element.size, `${id}: ${element.content}`).toBeGreaterThanOrEqual(40);
       }
     }
@@ -176,6 +196,22 @@ describe('long names and large numbers', () => {
     const shrunk = fitText('Konstantinopolsky', 900, 112, 72);
     expect(shrunk.value).toBe('Konstantinopolsky');
     expect(shrunk.size).toBeLessThan(112);
+  });
+});
+
+describe('accent colours', () => {
+  // They meet 3:1 and no more, which WCAG accepts for large text only.
+  it.each(Object.entries(themes))('%s: are never used for small text', (_name, theme) => {
+    for (const { id, svg } of everything(build({ stats: hugeStats, showTopWord: true }))) {
+      // A card's theme is known by the gradient its poster is painted with.
+      if (!svg.includes(`stop-color="${theme.bg[1]}"`) || theme.accent === theme.ink) continue;
+      if (!svg.includes(`stop-color="${theme.bg[0]}"`)) continue;
+      for (const element of textElements(svg)) {
+        // The demo tag sits on its own black shape, checked with the frame colours.
+        if (element.fill !== theme.accent || element.content === en.card.demoStamp) continue;
+        expect(element.size, `${id}: ${element.content}`).toBeGreaterThanOrEqual(LARGE_TEXT);
+      }
+    }
   });
 });
 

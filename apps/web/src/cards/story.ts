@@ -1,12 +1,16 @@
 // Cards built around one big moment: first message, totals, biggest day, streak, late night.
 
 import { formatters } from '../i18n/format.ts';
-import { burst, lightColor, mandarin, moon, sparkle } from './art.ts';
+import { arrow, bubble, burst, cloud, halftone, moon, mountains, sparkle, stars } from './art.ts';
+import { calendar } from './calendar.ts';
 import type { CardContext } from './context.ts';
-import { frame, heroName, kicker, line, yearOf } from './frame.ts';
+import { POSTER, frame, heroName, line, title, yearOf } from './frame.ts';
 import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, WIDTH, round } from './svg.ts';
-import { themes } from './theme.ts';
+import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes } from './theme.ts';
+
+const RIGHT = POSTER.x + POSTER.width;
+const FLOOR = POSTER.y + POSTER.height;
 
 function firstMessageModel(ctx: CardContext) {
   const f = formatters(ctx.t);
@@ -21,25 +25,25 @@ function firstMessageModel(ctx: CardContext) {
 
 export const firstMessage: Card = {
   svg: (ctx) => {
-    const theme = themes.pine;
+    const theme = themes.sky;
     const m = firstMessageModel(ctx);
     const t = ctx.t.card.firstMessage;
     return frame(
       ctx,
       theme,
-      11,
+      'firstMessage',
       [
-        kicker(theme, t.kicker(m.year)),
-        mandarin(540, 740, 190, -6),
-        mandarin(270, 870, 105, -22),
-        mandarin(815, 868, 120, 14),
-        sparkle(230, 600, 46, theme.accent),
-        sparkle(880, 560, 34, theme.ink),
-        sparkle(830, 700, 20, theme.accent),
-        line(1140, m.date, 150, theme.ink, 800),
-        line(1230, t.at(m.time), 60, theme.soft),
-        heroName(1470, m.name, 112, theme.accent),
-        line(1560, t.sent(m.year), 56, theme.ink),
+        cloud(230, 1540, 300, '#8fc2ee', 3),
+        mountains(POSTER.x, RIGHT, FLOOR, 360, 5, '#0a3d73', WHITE),
+        mountains(POSTER.x, RIGHT, FLOOR, 190, 9, BLACK),
+        cloud(870, 1640, 380, WHITE, 8),
+        burst(850, 540, 120, YELLOW, -100),
+        title(theme, t.kicker(m.year)),
+        line(700, m.date, 140, theme.ink, 900),
+        line(800, t.at(m.time), 64, theme.soft),
+        heroName(1030, m.name, 112, theme.accent),
+        line(1120, t.sent(m.year), 56, theme.ink),
+        bubble(330, 1180, 420, 150, WHITE, ORANGE, 'left'),
       ].join(''),
     );
   },
@@ -63,27 +67,26 @@ function totalsModel(ctx: CardContext) {
 
 export const totals: Card = {
   svg: (ctx) => {
-    const theme = themes.plum;
+    const theme = themes.paper;
     const m = totalsModel(ctx);
     const t = ctx.t.card.totals;
     const { bySender } = ctx.stats;
     return frame(
       ctx,
       theme,
-      23,
+      'totals',
       [
-        kicker(theme, t.kicker),
-        sparkle(96, 470, 28, theme.accent),
-        sparkle(976, 450, 20, theme.ink),
-        line(720, m.total, 290, theme.accent, 800),
-        line(840, m.unit, 84, theme.ink, 700),
-        line(920, t.between, 52, theme.soft),
-        splitBar(ctx, theme, 1050, bySender.me, bySender.friend),
-        legendRow(theme, 1300, theme.me, m.me.name, m.me.value),
-        legendRow(theme, 1410, theme.friend, m.friend.name, m.friend.value),
-        mandarin(430, 1590, 58, -14),
-        mandarin(545, 1570, 74, 6),
-        mandarin(665, 1596, 52, 18),
+        title(theme, t.kicker),
+        burst(880, 520, 120, ORANGE, -80),
+        line(760, m.total, 300, theme.accent, 900),
+        line(870, m.unit, 84, theme.ink, 900),
+        line(940, t.between, 48, theme.soft),
+        splitBar(ctx, theme, 1030, bySender.me, bySender.friend),
+        legendRow(theme, 1260, theme.me, m.me.name, m.me.value),
+        legendRow(theme, 1360, theme.friend, m.friend.name, m.friend.value),
+        halftone(600, 1430, 14, 9, 30, BLACK),
+        bubble(190, 1440, 290, 120, ORANGE, WHITE, 'left'),
+        bubble(560, 1500, 270, 110, BLACK, PAPER, 'right'),
       ].join(''),
     );
   },
@@ -114,27 +117,28 @@ function busiestModel(ctx: CardContext) {
 
 export const busiestDay: Card = {
   svg: (ctx) => {
-    const theme = themes.berry;
+    const theme = themes.orange;
     const f = formatters(ctx.t);
     const m = busiestModel(ctx);
     const t = ctx.t.card.busiestDay;
+    const day = need(ctx.stats.busiestDay, 'a busiest day');
     return frame(
       ctx,
       theme,
-      37,
+      'busiestDay',
       [
-        kicker(theme, t.kicker),
-        burst(180, 540, 100, theme.accent),
-        burst(900, 545, 100, '#ff8a3d'),
-        burst(150, 1450, 100, '#ff8fab', 0.8),
-        burst(945, 1470, 110, '#5fd3b3', 0.8),
-        burst(540, 1620, 62, theme.accent, 0.8),
-        line(630, m.weekday, 64, theme.soft),
-        line(780, m.date, 140, theme.ink, 800),
-        line(1180, m.value, 330, theme.accent, 800),
-        line(1310, t.inOneDay(m.count), 64, theme.ink, 700),
+        title(theme, t.kicker),
+        burst(170, 760, 120, WHITE, 140),
+        burst(900, 760, 130, BLACK, -70),
+        line(570, m.weekday, 76, theme.accent, 900),
+        line(700, m.date, 130, theme.ink, 900),
+        calendar(ctx, day.date, 316, 760),
+        line(1310, m.value, 300, theme.accent, 900),
+        line(1420, t.inOneDay(m.count), 60, theme.ink, 900),
         // Below one percent the figure rounds to nothing worth saying.
-        m.share >= 0.01 ? line(1480, t.shareOfYear(f.percent(m.share)), 52, theme.soft, 500, 560) : '',
+        m.share >= 0.01 ? line(1520, t.shareOfYear(f.percent(m.share)), 52, theme.soft) : '',
+        arrow(880, 1560, 60, BLACK),
+        halftone(POSTER.x, 1540, 20, 6, 28, BLACK),
       ].join(''),
     );
   },
@@ -156,10 +160,10 @@ function streakModel(ctx: CardContext) {
   };
 }
 
-/** One bulb for every day of the streak, so its length can be seen as well as read. */
-function lights(days: number): string {
+/** One dot for every day of the streak, so its length can be seen as well as read. */
+function tally(days: number): string {
   const count = Math.min(days, 366);
-  const box = { top: 990, width: CONTENT_WIDTH, height: 620 };
+  const box = { top: 940, width: CONTENT_WIDTH, height: 590 };
   const columns = Math.min(count, Math.max(7, Math.ceil(Math.sqrt((count * box.width) / box.height))));
   const rows = Math.ceil(count / columns);
   const cell = Math.min(box.width / columns, box.height / rows, 120);
@@ -170,30 +174,30 @@ function lights(days: number): string {
     const row = Math.floor(i / columns);
     const x = round(left + (i % columns) * cell + cell / 2);
     const y = round(top + row * cell + cell / 2);
-    const color = lightColor(i);
-    out +=
-      `<circle cx="${x}" cy="${y}" r="${round(cell * 0.46)}" fill="${color}" opacity="0.18"/>` +
-      `<circle cx="${x}" cy="${y}" r="${round(cell * 0.3)}" fill="${color}"/>`;
+    // Every seventh day in black, so weeks can be counted.
+    out += `<circle cx="${x}" cy="${y}" r="${round(cell * 0.34)}" fill="${i % 7 === 6 ? BLACK : ORANGE}"/>`;
   }
   return out;
 }
 
 export const streak: Card = {
   svg: (ctx) => {
-    const theme = themes.pine;
+    const theme = themes.paper;
     const m = streakModel(ctx);
     const t = ctx.t.card.streak;
     return frame(
       ctx,
       theme,
-      41,
+      'streak',
       [
-        kicker(theme, t.kicker),
-        line(690, m.value, 300, theme.accent, 800),
-        line(800, t.inARow(m.days), 72, theme.ink, 700),
-        line(890, t.range(m.from, m.to), 56, theme.soft),
-        lights(m.days),
-        line(1680, t.lights, 40, theme.soft),
+        title(theme, t.kicker),
+        sparkle(880, 560, 56, ORANGE),
+        sparkle(190, 640, 34, BLACK),
+        line(720, m.value, 300, theme.accent, 900),
+        line(830, t.inARow(m.days), 68, theme.ink, 900),
+        line(900, t.range(m.from, m.to), 48, theme.soft),
+        tally(m.days),
+        line(1600, t.lights, 44, theme.soft),
       ].join(''),
     );
   },
@@ -215,29 +219,24 @@ function nightModel(ctx: CardContext) {
 
 export const latestNight: Card = {
   svg: (ctx) => {
-    const theme = themes.night;
+    const theme = themes.black;
     const m = nightModel(ctx);
     const t = ctx.t.card.latestNight;
-    const stars: [number, number, number][] = [
-      [MARGIN + 80, 560, 30],
-      [870, 500, 42],
-      [930, 790, 20],
-      [190, 870, 18],
-      [780, 900, 26],
-      [300, 480, 14],
-    ];
     return frame(
       ctx,
       theme,
-      53,
+      'latestNight',
       [
-        kicker(theme, t.kicker),
-        ...stars.map(([x, y, r]) => sparkle(x, y, r, theme.accent)),
-        moon(520, 700, 200, theme.accent),
-        line(1170, m.time, 280, theme.ink, 800),
-        line(1290, m.date, 64, theme.soft),
-        heroName(1470, m.name, 112, theme.accent),
-        line(1560, t.stillTyping, 56, theme.ink),
+        stars(53, MARGIN, 480, CONTENT_WIDTH, 420, PAPER),
+        moon(540, 660, 180, ORANGE),
+        sparkle(250, 600, 40, PAPER),
+        sparkle(850, 800, 28, PAPER),
+        mountains(POSTER.x, RIGHT, FLOOR, 220, 13, '#2d2823'),
+        title(theme, t.kicker),
+        line(1100, m.time, 270, theme.ink, 900),
+        line(1200, m.date, 60, theme.soft),
+        heroName(1350, m.name, 112, theme.accent),
+        line(1440, t.stillTyping, 56, theme.ink),
       ].join(''),
     );
   },

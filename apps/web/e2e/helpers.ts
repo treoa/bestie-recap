@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
 
-export const CARD_COUNT = 13;
+/** The cover and the thirteen cards. */
+export const CARD_COUNT = 14;
 
 /**
  * Every test fails on a console message or page error: the app must be silent. Only a

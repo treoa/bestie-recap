@@ -79,7 +79,14 @@ export const en: Dictionary = {
     demoFooter: 'Demo with a made-up chat',
     names: (me, friend) => `${me} & ${friend}`,
     share: (name, value, percent) => `${name}: ${value} (${percent})`,
+    page: (n) => `PAGE ${String(n).padStart(2, '0')}`,
 
+    cover: {
+      greeting: 'HAPPY NEW YEAR',
+      words: ['BESTIE', 'RECAP'],
+      thanks: 'thanks for a year of chats!!',
+      alt: (year, me, friend) => `Bestie Recap ${year}: a year of messages between ${me} and ${friend}.`,
+    },
     firstMessage: {
       kicker: (year) => `How ${year} began`,
       at: (time) => `at ${time}`,
@@ -109,7 +116,7 @@ export const en: Dictionary = {
       kicker: 'Longest streak',
       inARow: (n) => count(n, { one: 'day in a row', other: 'days in a row' }),
       range: (from, to) => `${from} to ${to}`,
-      lights: 'One light for every day',
+      lights: 'One dot for every day',
       alt: (days, from, to) => `Longest streak: ${days}, from ${from} to ${to}.`,
     },
     rhythm: {
@@ -149,7 +156,7 @@ export const en: Dictionary = {
     },
     emojis: {
       kicker: 'Your emojis',
-      title: 'Hanging on your New Year tree',
+      title: 'The ones you reach for',
       item: (emoji, n, formatted) =>
         count(n, { one: `${emoji} once`, other: `${emoji} ${formatted} times` }),
       alt: (list) => `Your top emojis: ${list}.`,
@@ -157,7 +164,7 @@ export const en: Dictionary = {
     },
     topWord: {
       kicker: 'Word of the year',
-      secretTitle: 'Still wrapped',
+      secretTitle: 'Under wraps',
       secretHint: 'A secret, for now',
       said: (n, formatted) => count(n, { one: 'said once', other: `said ${formatted} times` }),
       altSecret: (said) => `Your word of the year is kept secret. It was ${said}.`,

@@ -80,7 +80,16 @@ export interface Dictionary {
     demoFooter: string;
     names: (me: string, friend: string) => string;
     share: (name: string, count: string, percent: string) => string;
+    /** The tag at the foot of each page. */
+    page: (n: number) => string;
 
+    cover: {
+      greeting: string;
+      /** The first and last of the three giant rows; the year goes between them. */
+      words: [string, string];
+      thanks: string;
+      alt: (year: string, me: string, friend: string) => string;
+    };
     firstMessage: {
       kicker: (year: string) => string;
       at: (time: string) => string;

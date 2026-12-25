@@ -1,16 +1,17 @@
-import { availableCards, computeRecap, type CardId, type RecapStats } from '@bestie/core';
+import { computeRecap, type RecapStats } from '@bestie/core';
 import { createSampleChat } from '@bestie/core/sample';
+import { storyPages, type StoryPage } from './cards/pages.ts';
 
 export interface Recap {
   me: string;
   friend: string;
   stats: RecapStats;
-  cards: CardId[];
+  cards: StoryPage[];
 }
 
 /** The demo goes through the same core code as a real chat will. */
 export function buildDemoRecap(): Recap {
   const chat = createSampleChat();
   const stats = computeRecap(chat.messages, { period: chat.period, timeZone: chat.timeZone });
-  return { me: chat.me, friend: chat.friend, stats, cards: availableCards(stats) };
+  return { me: chat.me, friend: chat.friend, stats, cards: storyPages(stats) };
 }

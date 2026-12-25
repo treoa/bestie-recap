@@ -15,7 +15,7 @@ export function End({
   return (
     <main className="page">
       <span className="badge">{t.story.demoBadge}</span>
-      <img className="hero" src={heroImage} alt="" width={1080} height={470} />
+      <img className="hero" src={heroImage} alt="" width={1080} height={520} />
       <h1 ref={heading} tabIndex={-1}>
         {t.end.title}
       </h1>

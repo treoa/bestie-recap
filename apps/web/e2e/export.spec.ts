@@ -49,7 +49,7 @@ test('downloads a 1080x1920 PNG where sharing files is not possible', async ({ p
   await startDemo(page);
   await expect(shareButton(page)).toHaveText('Save image');
   const image = await saveImage(page);
-  expect(image.name).toBe('bestie-recap-demo-2026-firstMessage.png');
+  expect(image.name).toBe('bestie-recap-demo-2026-cover.png');
   expect(pngSize(image.bytes)).toEqual({ width: 1080, height: 1920 });
 });
 
@@ -71,7 +71,7 @@ test('hands the share sheet a PNG of exactly what is on screen', async ({ page }
   await recordExports(page);
   await page.goto('/');
   await startDemo(page);
-  await goTo(page, 2);
+  await goTo(page, 3);
   await expect(shareButton(page)).toHaveText('Share image');
   await shareButton(page).click();
 
@@ -161,7 +161,7 @@ test('leaves the top word out of the image until it is switched on', async ({ pa
   await page.getByRole('checkbox').check();
   await settled(page);
   const shown = await saveImage(page);
-  expect(await lastExport(page)).toContain('>coffee</text>');
+  expect(await lastExport(page)).toContain('data-text="coffee"');
   expect(shown.bytes.equals(hidden.bytes)).toBe(false);
 
   await page.getByRole('checkbox').uncheck();
