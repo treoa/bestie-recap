@@ -121,6 +121,33 @@ test('a swipe moves one card and does not also count as a tap', async ({ page })
   expect(await position(page)).toBe(2);
 });
 
+// A touchscreen can claim a drag for scrolling and cancel it, which a mouse never shows.
+test('a finger swipe moves one card', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Playwright can only drag a finger through Chromium');
+  await startDemo(page);
+  const box = await card(page).boundingBox();
+  if (!box) throw new Error('no card');
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x === undefined ? [] : [{ x, y }],
+    });
+  const swipe = async (from: number, to: number) => {
+    await touch('touchStart', box.x + box.width * from);
+    for (let step = 1; step <= 6; step++) {
+      await touch('touchMove', box.x + box.width * (from + ((to - from) * step) / 6));
+    }
+    await touch('touchEnd');
+  };
+
+  await swipe(0.8, 0.2);
+  await expect.poll(() => position(page)).toBe(2);
+  await swipe(0.2, 0.8);
+  await expect.poll(() => position(page)).toBe(1);
+});
+
 test('arrow keys leave the name dialog alone', async ({ page }) => {
   await startDemo(page);
   await page.getByRole('button', { name: 'Name' }).click();
