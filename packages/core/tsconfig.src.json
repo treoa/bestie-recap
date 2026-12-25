@@ -1,0 +1,6 @@
+{
+  // Source alone, with no DOM and no Node types, so network or storage code cannot type-check.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "include": ["src"]
+}
