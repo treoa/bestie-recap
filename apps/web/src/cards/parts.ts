@@ -1,6 +1,6 @@
 // Pieces used by more than one card.
 
-import { CONTENT_WIDTH, MARGIN, WIDTH, round, text } from './svg.ts';
+import { CONTENT_WIDTH, MARGIN, WIDTH, estimateWidth, round, text } from './svg.ts';
 import type { CardContext } from './context.ts';
 import type { Theme } from './theme.ts';
 import { formatters } from '../i18n/format.ts';
@@ -79,13 +79,15 @@ export function legendRow(
   name: string,
   value: string,
 ): string {
+  // The name gets whatever the figure leaves.
+  const room = CONTENT_WIDTH - 74 - Math.min(250, estimateWidth(value, 56, 900)) - 32;
   return [
     `<rect x="${MARGIN}" y="${y - 44}" width="48" height="48" fill="${color}"/>`,
     text(MARGIN + 74, y, name, {
       size: 56,
       fill: theme.ink,
-      maxWidth: 480,
-      minSize: 48,
+      maxWidth: room,
+      minSize: 40,
     }),
     text(WIDTH - MARGIN, y, value, {
       size: 56,

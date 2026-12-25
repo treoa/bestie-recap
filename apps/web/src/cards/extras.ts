@@ -5,7 +5,7 @@ import { arrow, bubble, burst, cloud, halftone, sparkle, waveform } from './art.
 import type { CardContext } from './context.ts';
 import { frame, line, title } from './frame.ts';
 import { legendRow, need, type Card } from './parts.ts';
-import { MARGIN, WIDTH, text } from './svg.ts';
+import { MARGIN, WIDTH, estimateWidth, text } from './svg.ts';
 import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes } from './theme.ts';
 
 function emojiModel(ctx: CardContext) {
@@ -72,8 +72,9 @@ export const emojis: Card = {
             text(MARGIN, y, person.name, {
               size: 56,
               fill: theme.ink,
-              maxWidth: 520,
-              minSize: 48,
+              // The three emojis on the right take about 300.
+              maxWidth: 480,
+              minSize: 40,
             }) +
             text(WIDTH - MARGIN, y + 4, person.emojis.join(' '), {
               size: 64,
@@ -209,9 +210,13 @@ export const media: Card = {
     const theme = themes.paper;
     const m = mediaModel(ctx);
     const panel = (y: number, tilt: number, group: (typeof m)['photos']) => {
-      const person = (x: number, value: string, name: string) =>
-        text(x, y + 396, value, { size: 68, weight: 900, anchor: 'middle', fill: BLACK }) +
-        text(x, y + 456, name, { size: 42, anchor: 'middle', fill: theme.soft, maxWidth: 350 });
+      // One row each, so that two full names fit.
+      const person = (rowY: number, value: string, name: string) =>
+        text(180, rowY, name, {
+          size: 48,
+          fill: theme.soft,
+          maxWidth: 720 - estimateWidth(value, 56, 900) - 32,
+        }) + text(900, rowY, value, { size: 56, weight: 900, anchor: 'end', fill: BLACK });
       return (
         `<g transform="rotate(${tilt} ${WIDTH / 2} ${y + 250})">` +
         `<rect x="146" y="${y + 20}" width="820" height="490" fill="${ORANGE}"/>` +
@@ -219,8 +224,8 @@ export const media: Card = {
         line(y + 190, group.total, 180, theme.accent, 900, 740) +
         line(y + 276, group.label, 60, BLACK, 900, 740) +
         `<path d="M200 ${y + 312}H880" stroke="${BLACK}" stroke-width="3"/>` +
-        person(340, group.me, ctx.names.me) +
-        person(740, group.friend, ctx.names.friend) +
+        person(y + 384, group.me, ctx.names.me) +
+        person(y + 456, group.friend, ctx.names.friend) +
         '</g>'
       );
     };

@@ -3,7 +3,7 @@
 import { formatters } from '../i18n/format.ts';
 import { arrow, burst, halftone, sparkle } from './art.ts';
 import type { CardContext } from './context.ts';
-import { frame, heroName, line, title } from './frame.ts';
+import { frame, heroName, line, sideWord, title } from './frame.ts';
 import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, WIDTH, column, round, text } from './svg.ts';
 import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes, type Theme } from './theme.ts';
@@ -65,6 +65,7 @@ export const months: Card = {
       theme,
       'months',
       [
+        sideWord(m.peakName, '#2e2823'),
         burst(900, 500, 110, ORANGE, -85),
         title(theme, t.kicker),
         line(640, m.peakName, 150, theme.accent, 900),

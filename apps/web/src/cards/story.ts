@@ -4,7 +4,7 @@ import { formatters } from '../i18n/format.ts';
 import { arrow, bubble, burst, cloud, halftone, moon, mountains, sparkle, stars } from './art.ts';
 import { calendar } from './calendar.ts';
 import type { CardContext } from './context.ts';
-import { POSTER, frame, heroName, line, title, yearOf } from './frame.ts';
+import { POSTER, frame, heroName, line, sideWord, title, yearOf } from './frame.ts';
 import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, WIDTH, round } from './svg.ts';
 import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes } from './theme.ts';
@@ -127,6 +127,7 @@ export const busiestDay: Card = {
       theme,
       'busiestDay',
       [
+        sideWord(f.monthName(Number(day.date.slice(5, 7)) - 1), '#dc4f05'),
         title(theme, t.kicker),
         burst(170, 760, 120, WHITE, 140),
         burst(900, 760, 130, BLACK, -70),

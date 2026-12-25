@@ -1,6 +1,7 @@
 import { availableCards, computeRecap } from '@bestie/core';
 import { describe, expect, it } from 'vitest';
 import { describeCard, renderCard } from '../src/cards/index.ts';
+import { FOOTER_WIDTH } from '../src/cards/frame.ts';
 import { CONTENT_WIDTH, cleanText, estimateWidth, fitText } from '../src/cards/svg.ts';
 import { LARGE_TEXT, themes } from '../src/cards/theme.ts';
 import { en } from '../src/i18n/en.ts';
@@ -179,9 +180,24 @@ describe('long names and large numbers', () => {
       build({ me, friend, stats: hugeStats, showTopWord: true }),
     )) {
       for (const element of textElements(svg)) {
-        expect(element.width, `${id}: ${element.content}`).toBeLessThanOrEqual(CONTENT_WIDTH);
+        // The pair of names is below the poster and may run wider than its contents.
+        const room = element.content.includes(' & ') ? FOOTER_WIDTH : CONTENT_WIDTH;
+        expect(element.width, `${id}: ${element.content}`).toBeLessThanOrEqual(room);
         expect(element.size, `${id}: ${element.content}`).toBeGreaterThanOrEqual(40);
       }
+    }
+  });
+
+  it('keeps two ordinary full names whole, below the poster and beside their figures', () => {
+    const me = 'Aigerim Nurlanova';
+    const friend = 'Daniyar Akhmetov';
+    for (const { id, svg } of everything(build({ me, friend }))) {
+      expect(shows(svg, `${me} &amp; ${friend}`), id).toBe(true);
+    }
+    for (const id of ['totals', 'starters', 'voice', 'emojis', 'media'] as const) {
+      const svg = renderCard(id, build({ me, friend }));
+      expect(shows(svg, me), id).toBe(true);
+      expect(shows(svg, friend), id).toBe(true);
     }
   });
 

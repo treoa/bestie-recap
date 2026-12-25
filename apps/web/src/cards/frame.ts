@@ -60,11 +60,32 @@ export function heroName(y: number, value: string, size: number, fill: string): 
   return line(y, value, size, fill, 900, CONTENT_WIDTH, 72);
 }
 
+/**
+ * A giant word running up the right edge of the poster and off it, behind everything
+ * else. Ornament only: callers pass month names, never anything from the chat.
+ */
+export function sideWord(value: string, fill: string): string {
+  const x = POSTER.x + POSTER.width + 50;
+  const y = 1060;
+  const word = text(x, y, value.toUpperCase(), {
+    size: 290,
+    weight: 900,
+    anchor: 'middle',
+    fill,
+    maxWidth: 1180,
+    decor: true,
+  });
+  return `<g transform="rotate(-90 ${x} ${y})">${word}</g>`;
+}
+
+/** Tag lettering is drawn extended. */
+const TAG_STRETCH = 1.18;
+
 /** A slanted tag with heavy lettering. `left` is the lower left corner. */
 function tag(left: number, top: number, label: string, size: number, fill: string, ink: string) {
   const height = Math.round(size * 1.7);
   const lean = Math.round(height * 0.25);
-  const width = Math.ceil(estimateWidth(label, size, 900, 2)) + size + lean;
+  const width = Math.ceil(estimateWidth(label, size, 900, 2) * TAG_STRETCH) + size + lean;
   return {
     width: width + lean,
     svg:
@@ -73,6 +94,7 @@ function tag(left: number, top: number, label: string, size: number, fill: strin
         size,
         weight: 900,
         spacing: 2,
+        stretch: TAG_STRETCH,
         slant: 10,
         anchor: 'middle',
         fill: ink,
@@ -80,22 +102,27 @@ function tag(left: number, top: number, label: string, size: number, fill: strin
   };
 }
 
+/** The names sit on the paper below the poster, so they may run wider than its contents. */
+export const FOOTER_WIDTH = 960;
+
 /**
- * Both names share one line. A short name leaves its unused room to the long one, so
- * only genuinely long pairs get cut.
+ * Both names share one line. It shrinks first, so that two ordinary full names stay
+ * whole. At the smallest size a short name leaves its unused room to the long one.
  */
 function footerNames(ctx: CardContext): string {
   const { me, friend } = ctx.names;
-  const size = 52;
-  const room = CONTENT_WIDTH - estimateWidth(ctx.t.card.names('', ''), size, 700);
+  const whole = estimateWidth(ctx.t.card.names(me, friend), 52, 700);
+  const size = whole <= FOOTER_WIDTH ? 52 : Math.max(40, Math.floor((52 * FOOTER_WIDTH) / whole));
   const wanted = (name: string) => estimateWidth(name, size, 700);
+  const room = FOOTER_WIDTH - wanted(ctx.t.card.names('', ''));
   const half = room / 2;
   const meRoom = Math.max(half, room - wanted(friend));
   const friendRoom = Math.max(half, room - Math.min(wanted(me), meRoom));
-  return ctx.t.card.names(
+  const names = ctx.t.card.names(
     fitText(me, meRoom, size, size, 700).value,
     fitText(friend, friendRoom, size, size, 700).value,
   );
+  return line(1800, names, size, BLACK, 700, FOOTER_WIDTH);
 }
 
 export function frame(ctx: CardContext, theme: Theme, page: StoryPage, body: string): string {
@@ -104,7 +131,8 @@ export function frame(ctx: CardContext, theme: Theme, page: StoryPage, body: str
   const pages = storyPages(ctx.stats);
   const number = pages.indexOf(page) + 1;
   const year = yearOf(ctx);
-  const stamp = tag(752, 66, ctx.t.card.demoStamp, 40, BLACK, WHITE);
+  // Placed to end clear of the mandarin mark.
+  const stamp = tag(700, 66, ctx.t.card.demoStamp, 40, BLACK, WHITE);
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">`,
     `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>${grain()}<clipPath id="poster"><rect x="${x}" y="${y}" width="${width}" height="${height}"/></clipPath></defs>`,
@@ -116,7 +144,7 @@ export function frame(ctx: CardContext, theme: Theme, page: StoryPage, body: str
     text(232, 116, ctx.t.card.brand(year), {
       size: 40,
       fill: BLACK,
-      maxWidth: ctx.demo ? 500 : 700,
+      maxWidth: ctx.demo ? 450 : 700,
     }),
     ctx.demo ? stamp.svg : '',
     mandarin(988, 104, 34, -8),
@@ -125,7 +153,7 @@ export function frame(ctx: CardContext, theme: Theme, page: StoryPage, body: str
     dots(740, 236, 5, Math.max(1, Math.ceil((number / Math.max(1, pages.length)) * 5)), theme.ink),
     arrow(892, 222, 28, theme.ink),
     number > 0 ? tag(32, 1650, ctx.t.card.page(number), 44, ORANGE, BLACK).svg : '',
-    line(1800, footerNames(ctx), 52, BLACK),
+    footerNames(ctx),
     ctx.demo ? line(1864, ctx.t.card.demoFooter, 40, '#3d3833') : '',
     '</svg>',
   ].join('');

@@ -332,6 +332,8 @@ h2 {
   width: 24px;
   height: 24px;
   margin: 0;
+  /* Inputs do not inherit colour by themselves, and the border must show on the dark story. */
+  color: inherit;
   border: 3px solid currentcolor;
   border-radius: 4px;
   background: transparent;
