@@ -17,7 +17,9 @@ export function PhoneStep({
   onSubmit: (phone: string) => void;
 }) {
   const countries = useMemo(() => listCountries(t.locale), [t]);
-  const [country, setCountry] = useState(() => guessCountry(navigator.languages));
+  const [country, setCountry] = useState(() =>
+    guessCountry(navigator.languages, Intl.DateTimeFormat().resolvedOptions().timeZone),
+  );
   const [typed, setTyped] = useState('');
   const phone = fullNumber(typed, country);
   const held = useSecondsLeft(waitUntil) > 0;

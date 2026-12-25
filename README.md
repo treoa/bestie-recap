@@ -10,7 +10,7 @@ Unofficial. Uses the Telegram API. Not affiliated with Telegram.
 |---|---|
 | Statistics (`packages/core`) | done |
 | Recap Page, demo mode, cards, image export | done |
-| Login, friend picker, history fetching, logout | not built |
+| Login, friend picker, history fetching, logout | built, not yet tried against Telegram |
 | Deployment guide, privacy page, security review | not done |
 | Companion bot | not built |
 
@@ -34,6 +34,22 @@ pnpm e2e     # builds, then runs Chromium and WebKit at 360x800 and 390x844
 ```
 
 `.npmrc` turns off dependency install scripts.
+
+## Login with a real account
+
+1. Create an app at <https://my.telegram.org> ("API development tools").
+2. Put its two values in `apps/web/.env.local` as `VITE_TG_API_ID` and `VITE_TG_API_HASH`.
+   The file is ignored by git.
+3. `pnpm --filter @bestie/web build && pnpm --filter @bestie/web preview`, then open
+   <http://localhost:4173> in a browser on the same computer.
+
+Test the built site: the Content-Security-Policy is only there. A phone needs the site
+over HTTPS, because browsers offer no encryption functions to a plain `http://` address
+other than localhost.
+
+Telegram puts accounts that log in through unofficial clients under observation and
+limits login attempts per day (see core.telegram.org/api/obtaining_api_id and
+/api/auth).
 
 ## Layout
 
@@ -73,15 +89,19 @@ A card is hidden when its data is thin. The thresholds are in
 ## Environment variables
 
 Demo mode needs none. `.env.example` lists the variables for login and the bot.
-`VITE_TG_API_ID` and `VITE_TG_API_HASH` will be readable by anyone who opens the
-built site: a browser-only app cannot hide them.
+`VITE_TG_API_ID` and `VITE_TG_API_HASH` are readable by anyone who opens the built
+site: a browser-only app cannot hide them.
 
 ## Privacy design
 
 - No backend, analytics, third-party scripts or remote fonts.
-- The built page carries a Content-Security-Policy that allows its own origin only.
-  Login will add Telegram's WebSocket hosts and nothing else.
+- The built page carries a Content-Security-Policy that allows its own origin, the five
+  `wss://*.web.telegram.org` hosts and WebAssembly (the Telegram library's ciphers).
 - Nothing is written to cookies or browser storage, and nothing is logged.
+- Login reads only: it lists chats and reads one history. The session is kept in memory
+  and ended as soon as the counting is done, so a second friend needs a second login.
+  Cancel, browser Back and 15 idle minutes also end it. Closing the tab first can leave
+  it listed under Settings > Devices, where it can be removed.
 - The page refuses to run inside a frame.
 - The top word stays covered until the user turns it on.
 

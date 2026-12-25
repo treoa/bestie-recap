@@ -20,9 +20,10 @@ describe('the phone number', () => {
   });
 
   it('starts from the country the browser names, or Kazakhstan', () => {
-    expect(guessCountry(['en-GB', 'ru'])).toBe('GB');
-    expect(guessCountry(['ru', 'kk-KZ'])).toBe('KZ');
-    expect(guessCountry(['en'])).toBe('KZ');
+    expect(guessCountry(['en-GB', 'ru'], 'Europe/London')).toBe('GB');
+    expect(guessCountry(['ru', 'kk-KZ'], 'Europe/Moscow')).toBe('KZ');
+    expect(guessCountry(['en'], 'Europe/London')).toBe('KZ');
+    expect(guessCountry(['en-US'], 'Asia/Almaty')).toBe('KZ');
   });
 
   it('is picked from a list with names and dialling codes', () => {

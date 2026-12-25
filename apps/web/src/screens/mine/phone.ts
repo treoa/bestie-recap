@@ -17,8 +17,14 @@ export function listCountries(locale: string): Country[] {
     .sort((a, b) => a.name.localeCompare(b.name, locale));
 }
 
-/** The region the browser's language names, and Kazakhstan when it names none. */
-export function guessCountry(languages: readonly string[]): CountryCode {
+const KAZAKH_ZONES = /^Asia\/(Almaty|Aqtau|Aqtobe|Atyrau|Oral|Qostanay|Qyzylorda)$/;
+
+/**
+ * Kazakhstan for a clock set there, since many phones there are set to "English (US)".
+ * Otherwise the region the browser's language names, and Kazakhstan when it names none.
+ */
+export function guessCountry(languages: readonly string[], timeZone: string): CountryCode {
+  if (KAZAKH_ZONES.test(timeZone)) return 'KZ';
   const known = new Set<string>(getCountries());
   for (const tag of languages) {
     const region = new Intl.Locale(tag).region;
