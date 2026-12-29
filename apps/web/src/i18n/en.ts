@@ -125,8 +125,18 @@ export const en: Dictionary = {
       target: (number) => `The code will be for ${number}`,
       send: 'Send code',
       useFile: 'No login? Use a chat export from a computer',
+      useScan: 'Scan a QR code: no number, no code',
       closeEarly:
         'This browser will stay logged in until you log out or leave it for 7 days. Clearing site data or closing a private window does not log you out. You can always end it in Telegram > Settings > Devices.',
+    },
+    scan: {
+      title: 'Scan with your phone',
+      lead: 'No number and no code: the Telegram on your phone lets this browser in. A two-step password, if you have one, is still asked for.',
+      how: 'On your phone open Telegram > Settings > Devices > Link Desktop Device, and point it at this code. The code has to be on a second screen, such as a computer.',
+      code: 'QR code for logging in',
+      scanned: 'Scanned. Finishing the login.',
+      again: 'Show a new code',
+      usePhone: 'Use a phone number instead',
     },
     code: {
       title: 'Enter the code',
@@ -224,6 +234,7 @@ export const en: Dictionary = {
       'session-lost': 'This session was ended from Telegram.',
       elsewhere:
         'Your Telegram is open in another tab of this browser. Use that tab, or close it and try again.',
+      clock: 'This device’s clock looks wrong. Set it to update automatically, or use your phone number.',
       network: 'Telegram did not answer. Check your connection and try again.',
       unknown: 'Something went wrong. Please try again.',
     },

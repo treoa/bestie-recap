@@ -124,6 +124,16 @@ export interface Dictionary {
       send: string;
       closeEarly: string;
       useFile: string;
+      useScan: string;
+    };
+    scan: {
+      title: string;
+      lead: string;
+      how: string;
+      code: string;
+      scanned: string;
+      again: string;
+      usePhone: string;
     };
     code: {
       title: string;

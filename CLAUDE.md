@@ -37,6 +37,7 @@ From the repo root (Node 24+, pnpm 9.15):
 - `packages/core/test/fixture.ts` was worked out by hand before the code. If a test disagrees, re-derive by hand; never paste in core's output.
 - Only the lead session changes `packages/core/src/types.ts`.
 - Only `apps/web/src/telegram/mtcute.ts` imports the Telegram library, and it is loaded on demand so the demo never downloads it.
+- A QR login is heard only by a client with `disableUpdates: false, updates: false` (`mtcute.ts`); the other client has updates off.
 - mtcute re-sends an unanswered request, sign-in included, when a connection stalls, and the app cannot stop it. Don't claim send-once, and don't add retries for `auth.*` or `account.*`.
 - Before using a library or Telegram method, confirm it in the installed types or official docs.
 

@@ -8,12 +8,15 @@ export function PhoneStep({
   t,
   busy,
   waitUntil,
+  onScan,
   onSubmit,
 }: {
   t: Dictionary;
   busy: boolean;
   /** End of a wait Telegram asked for, 0 when there is none. */
   waitUntil: number;
+  /** To the road with no number and no code. */
+  onScan: () => void;
   onSubmit: (phone: string) => void;
 }) {
   const countries = useMemo(() => listCountries(t.locale), [t]);
@@ -27,6 +30,11 @@ export function PhoneStep({
 
   return (
     <>
+      {!busy && (
+        <button type="button" className="button secondary" disabled={held} onClick={onScan}>
+          {t.mine.phone.useScan}
+        </button>
+      )}
       <p className="lead">{t.mine.phone.lead}</p>
       <form
         className="form"

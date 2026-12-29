@@ -26,6 +26,7 @@ import { PasswordStep } from './PasswordStep.tsx';
 import { PhoneStep } from './PhoneStep.tsx';
 import { PickerStep, type Counts } from './PickerStep.tsx';
 import { ReadingStep } from './ReadingStep.tsx';
+import { ScanStep } from './ScanStep.tsx';
 
 const YEAR = 2026;
 const IDLE_MS = 15 * 60 * 1000;
@@ -36,6 +37,7 @@ type StopReason = 'noAccount' | 'emailSetup' | 'sessionLost' | 'idle';
 type Step =
   | { at: 'resuming'; name: string }
   | { at: 'phone' }
+  | { at: 'scan'; link: string | null; scanned: boolean; failed: boolean }
   | { at: 'code'; phone: string; sent: SentCode; resendAt: number }
   | { at: 'password'; hint: string | null }
   | { at: 'picker' }
@@ -230,7 +232,9 @@ export default function Mine({
 
   const retryResume = () => {
     // A fresh start: the library will not swap one key for another, and the key kept on
-    // the device may have changed since the last try.
+    // the device may have changed since the last try. What the last try still has to say
+    // is not for this one.
+    turn.current++;
     void session.current?.close();
     session.current = null;
     setBusy(true);
@@ -261,19 +265,77 @@ export default function Mine({
     setStep({ at: 'code', phone, sent, resendAt: Date.now() + sent.wait * 1000 });
   };
 
+  /**
+   * Our turn first. Another tab may have logged in since this step was shown, and then its
+   * login is taken up: no second code, and nothing written over it. True when that is done
+   * with, or we have moved on meanwhile.
+   */
+  const takenUp = async (still: () => boolean) => {
+    await current().gateway();
+    if (!still()) return true;
+    const kept = keptLogin();
+    if (!kept) return false;
+    setStep({ at: 'resuming', name: kept.name });
+    await current().resume(kept.key);
+    if (still()) void list();
+    return true;
+  };
+
+  /** Shows a QR code and waits for a phone to scan it. Nothing is held while it waits. */
+  const scan = async () => {
+    // A phone login whose answer never came may be signed in on the connection that a scan
+    // gives up, so it is ended first.
+    if (session.current?.unsettled) {
+      setStep({ at: 'leaving' });
+      const left = leave(true);
+      const ending = sameTurn();
+      await left;
+      if (!ending()) return;
+    }
+    const still = sameTurn();
+    const show = (change: { link?: string | null; scanned?: boolean; failed?: boolean }) => {
+      if (still()) setStep((now) => (now.at === 'scan' ? { ...now, ...change } : now));
+    };
+    setProblem(null);
+    setStep({ at: 'scan', link: null, scanned: false, failed: false });
+    // Held while another tab's login is being taken up, so that nothing retries beside it.
+    setBusy(true);
+    try {
+      if (await takenUp(still)) return;
+      setBusy(false);
+      const result = await current().scanIn({
+        onCode: (link) => {
+          show({ link });
+        },
+        onScanned: () => {
+          show({ scanned: true });
+        },
+      });
+      if (!still() || result === 'stopped') return;
+      if (result === 'password') await askPassword(still);
+      else void list();
+    } catch (error) {
+      if (!still()) return;
+      show({ failed: true });
+      await fail(error);
+    } finally {
+      if (still()) setBusy(false);
+    }
+  };
+
+  const toPhone = () => {
+    turn.current++;
+    session.current?.stopScan();
+    // The scan left behind has no say any more, so nothing else would let the buttons go.
+    setBusy(false);
+    // A wait Telegram asked for still holds the buttons of the phone step.
+    setProblem((now) => (now && now.until > Date.now() ? now : null));
+    setStep({ at: 'phone' });
+  };
+
   const sendCode = (phone: string) =>
     act(async (still) => {
-      // Our turn first. Another tab may have logged in since this step was shown, and then
-      // its login is taken up: no second code, and nothing written over it.
-      await current().gateway();
-      if (!still()) return;
-      const kept = keptLogin();
-      if (kept) {
-        setStep({ at: 'resuming', name: kept.name });
-        await current().resume(kept.key);
-        if (still()) void list();
-        return;
-      }
+      if (await takenUp(still)) return;
       const result = await current().sendCode(phone);
       if (!still()) return;
       if (result === 'signed-in') void list();
@@ -477,11 +539,32 @@ export default function Mine({
             t={t}
             busy={busy}
             waitUntil={waitUntil}
+            onScan={() => void scan()}
             onSubmit={(phone) => void sendCode(phone)}
           />
           {!busy && (
             <button type="button" className="link" onClick={onImport}>
               {t.mine.phone.useFile}
+            </button>
+          )}
+          {cancelButton}
+        </Frame>
+      );
+    case 'scan':
+      return (
+        <Frame key="scan" t={t} title={t.mine.scan.title}>
+          {trouble}
+          <ScanStep
+            t={t}
+            link={step.link}
+            scanned={step.scanned}
+            failed={step.failed}
+            waitUntil={waitUntil}
+            onRetry={() => void scan()}
+          />
+          {!step.scanned && (
+            <button type="button" className="link" onClick={toPhone}>
+              {t.mine.scan.usePhone}
             </button>
           )}
           {cancelButton}

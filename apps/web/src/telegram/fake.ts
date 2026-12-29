@@ -59,6 +59,25 @@ export function connect(): Gateway {
   };
 
   return {
+    scanIn: ({ onCode, onScanned }, signal) => {
+      note('scanIn');
+      digit = '';
+      onCode('tg://login?token=bWFkZS11cA');
+      return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          note('scanStopped');
+          reject(new GatewayError('network'));
+        });
+        // A test stands in for the phone that scans.
+        Object.assign(window, {
+          __scan: (answer: 'password' | 'signed-in' | 'clock') => {
+            onScanned();
+            if (answer === 'clock') reject(new GatewayError('clock'));
+            else resolve(answer);
+          },
+        });
+      });
+    },
     sendCode: (phone) => {
       note('sendCode');
       digit = phone.slice(-1);

@@ -2,7 +2,7 @@
 // Leaving lets go of a login that is kept. One that is not kept, or that you log out of,
 // ends signed out, or with us saying that we could not.
 
-import { GatewayError, type Gateway, type SentCode } from './gateway.ts';
+import { GatewayError, type Gateway, type ScanEvents, type SentCode } from './gateway.ts';
 import { forgetLogin, keepLogin, keptLogin } from './kept-login.ts';
 
 export type Farewell = 'logged-out' | 'logout-failed' | 'not-signed-in';
@@ -29,6 +29,10 @@ export class Session {
   /** This login's key, once it has been on the device. */
   #held: string | null = null;
   #closed = false;
+  /** The wait for a scan. Leaving stops it: nobody may ever scan. */
+  #scan: AbortController | null = null;
+  /** Whether a QR code has been up, so that a phone may have said yes without our hearing. */
+  #shown = false;
 
   /** `connectToEnd` is for a log out, which must not wait for its turn. */
   constructor(connect: () => Promise<Gateway>, connectToEnd = connect) {
@@ -141,6 +145,50 @@ export class Session {
     return running;
   }
 
+  /**
+   * Logs in by a scanned code. A phone can say yes at any moment while the code is up, so
+   * leaving stops the wait and then deals with whatever it came to. 'stopped' when we
+   * stopped it.
+   */
+  scanIn(events: ScanEvents): Promise<'password' | 'signed-in' | 'stopped'> {
+    this.stopScan();
+    const stop = new AbortController();
+    this.#scan = stop;
+    // Asked afresh each time: it changes while we wait.
+    const stopped = () => stop.signal.aborted;
+    const running = this.gateway().then(async (gateway) => {
+      if (stopped()) return 'stopped';
+      try {
+        const result = await gateway.scanIn(
+          {
+            onCode: (link) => {
+              this.#shown = true;
+              events.onCode(link);
+            },
+            onScanned: () => {
+              this.#state = 'maybe';
+              events.onScanned();
+            },
+          },
+          stop.signal,
+        );
+        this.#state = result === 'signed-in' ? 'yes' : 'pending';
+        if (this.#state === 'yes') await this.#keep(gateway);
+        return result;
+      } catch (error) {
+        // A failure after the scan may have left us in, so the state stays as it is.
+        if (stopped()) return 'stopped';
+        throw error;
+      }
+    });
+    this.#step = running.catch(() => {});
+    return running;
+  }
+
+  stopScan(): void {
+    this.#scan?.abort();
+  }
+
   // Asking for a code cannot sign us in (no saved tokens are sent), so leaving does not
   // wait for it: Cancel stays instant on a bad connection.
   async sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'> {
@@ -175,6 +223,7 @@ export class Session {
   async close(): Promise<void> {
     // Only for a kept login: destroying the connection does not log anyone out.
     this.#closed = true;
+    this.stopScan();
     await this.#step;
     const gateway = await this.#gateway?.catch(() => null);
     await gateway?.destroy().catch(() => {});
@@ -184,6 +233,7 @@ export class Session {
   end(): Promise<Farewell> {
     // Off the device before anything is sent: whatever happens next, this browser is out.
     if (this.#held !== null) forgetLogin(this.#held);
+    this.stopScan();
     this.#farewell ??= this.#leave();
     return this.#farewell;
   }
@@ -214,6 +264,17 @@ export class Session {
     if (!gateway) return 'not-signed-in';
 
     const state = this.#state;
+    if (state === 'no' && this.#shown) {
+      // A phone may have said yes without our hearing of it, so this is logged out too: in
+      // passing, with nothing to report and nothing for anyone to wait for.
+      const left = gateway;
+      void left
+        .logOut()
+        .catch(() => {})
+        .then(() => left.destroy())
+        .catch(() => {});
+      return 'not-signed-in';
+    }
     let farewell: Farewell = 'not-signed-in';
     if (state !== 'no') {
       try {

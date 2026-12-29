@@ -260,6 +260,102 @@ describe('a kept login', () => {
   });
 });
 
+describe('a login by scanned code', () => {
+  /** A gateway whose phone answers when the test says so. */
+  function scanning() {
+    const phone = held<'password' | 'signed-in'>();
+    let scan: () => void = () => {};
+    const made = fake({
+      scanIn: (events, signal) => {
+        made.calls.push('scanIn');
+        events.onCode('tg://login?token=x');
+        scan = () => {
+          events.onScanned();
+        };
+        return new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new GatewayError('network'));
+          });
+          void phone.promise.then(resolve);
+        });
+      },
+    });
+    return {
+      ...made,
+      phone,
+      scan: () => {
+        scan();
+      },
+    };
+  }
+  const events = { onCode: () => {}, onScanned: () => {} };
+  const started = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('is kept once the phone says yes', async () => {
+    const { connect, phone, scan } = scanning();
+    const session = new Session(connect);
+    const result = session.scanIn(events);
+    await started();
+    expect(session.open).toBe(false);
+    scan();
+    expect(session.unsettled).toBe(true);
+    phone.settle('signed-in');
+    expect(await result).toBe('signed-in');
+    expect(keptLogin()).toMatchObject({ key: 'KEY', name: 'Aida' });
+  });
+
+  it('stops waiting when we leave, and logs out in passing in case a phone had said yes', async () => {
+    const never = held<undefined>();
+    const { connect, calls } = scanning();
+    const session = new Session(async () => {
+      const gateway = await connect();
+      // A connection that does not answer: leaving must not wait for it.
+      gateway.logOut = () => {
+        calls.push('logOut');
+        return never.promise;
+      };
+      return gateway;
+    });
+    const result = session.scanIn(events);
+    await started();
+    expect(await session.end()).toBe('not-signed-in');
+    expect(await result).toBe('stopped');
+    expect(calls).toEqual(['scanIn', 'logOut']);
+    never.settle(undefined);
+    await started();
+    expect(calls).toEqual(['scanIn', 'logOut', 'destroy']);
+    expect(keptLogin()).toBeNull();
+  });
+
+  it('has nothing to log out of when no code was ever shown', async () => {
+    const { connect, calls } = fake({
+      scanIn: (_events, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new GatewayError('network'));
+          });
+        }),
+    });
+    const session = new Session(connect);
+    const result = session.scanIn(events);
+    await started();
+    await session.end();
+    expect(await result).toBe('stopped');
+    expect(calls).toEqual(['destroy']);
+  });
+
+  it('logs out when we leave after the scan but before the answer', async () => {
+    const { connect, calls, scan } = scanning();
+    const session = new Session(connect);
+    const result = session.scanIn(events);
+    await started();
+    scan();
+    expect(await session.end()).toBe('logged-out');
+    expect(await result).toBe('stopped');
+    expect(calls).toEqual(['scanIn', 'logOut', 'destroy']);
+  });
+});
+
 describe('the library', () => {
   const pauses = { chats: () => {}, history: () => {} };
 
@@ -319,6 +415,113 @@ describe('the library', () => {
       failure: 'session-lost',
     });
     await client.destroy();
+  });
+
+  /**
+   * A client with the server scripted, so that the library's own QR function runs against
+   * it. `answers` are given to the calls in turn; an Error is thrown.
+   */
+  function scripted(answers: unknown[]) {
+    const client = offline();
+    const sent: string[] = [];
+    vi.spyOn(client, 'call').mockImplementation((request) => {
+      sent.push(request._);
+      const answer = answers.shift();
+      if (answer instanceof Error) return Promise.reject(answer);
+      return Promise.resolve(answer as never);
+    });
+    vi.spyOn(client, 'notifyLoggedIn').mockResolvedValue({} as never);
+    /** What the server sends unasked when the code is scanned. */
+    const scan = () => {
+      client.onServerUpdate.emit({
+        _: 'updateShort',
+        update: { _: 'updateLoginToken' },
+        date: 0,
+      });
+    };
+    return { client, sent, scan };
+  }
+  const token = (secondsLeft: number) => ({
+    _: 'auth.loginToken',
+    token: new Uint8Array([1, 2, 3]),
+    expires: Math.floor(Date.now() / 1000) + secondsLeft,
+  });
+  const self = [{ _: 'user', id: 5, self: true, firstName: 'Aida', accessHash: null }];
+
+  it('logs in by a scanned code, on a client that hears the scan', async () => {
+    const first = offline();
+    const { client, sent, scan } = scripted([
+      token(30),
+      { _: 'auth.loginTokenSuccess', authorization: {} },
+      self,
+    ]);
+    const gone = vi.spyOn(first, 'destroy');
+    const gateway = createGateway(first, pauses, () => client);
+    const links: string[] = [];
+    let scanned = false;
+    const result = gateway.scanIn(
+      {
+        onCode: (link) => {
+          links.push(link);
+          setTimeout(scan, 0);
+        },
+        onScanned: () => {
+          scanned = true;
+        },
+      },
+      new AbortController().signal,
+    );
+    expect(await result).toBe('signed-in');
+    expect(links).toEqual(['tg://login?token=AQID']);
+    expect(scanned).toBe(true);
+    expect(gone).toHaveBeenCalledOnce();
+    expect(sent).toEqual(['auth.exportLoginToken', 'auth.exportLoginToken', 'users.getUsers']);
+    expect(gateway.myName()).toBe('Aida');
+    await client.destroy();
+  });
+
+  it('asks for the two-step password when the account has one', async () => {
+    const owed = tl.RpcError.fromTl({
+      _: 'mt_rpc_error',
+      errorCode: 401,
+      errorMessage: 'SESSION_PASSWORD_NEEDED',
+    });
+    const { client, scan } = scripted([token(30), owed]);
+    const gateway = createGateway(offline(), pauses, () => client);
+    const events = { onCode: () => setTimeout(scan, 0), onScanned: () => {} };
+    expect(await gateway.scanIn(events, new AbortController().signal)).toBe('password');
+    await client.destroy();
+  });
+
+  it('can be stopped even while the library is stuck somewhere it cannot be interrupted', async () => {
+    const { client } = scripted([]);
+    vi.spyOn(client, 'call').mockReturnValue(new Promise<never>(() => {}));
+    const gateway = createGateway(offline(), pauses, () => client);
+    const stop = new AbortController();
+    const result = gateway.scanIn({ onCode: () => {}, onScanned: () => {} }, stop.signal);
+    stop.abort();
+    await expect(result).rejects.toMatchObject({ failure: 'network' });
+    await client.destroy();
+  });
+
+  it('gives up at once when the clock here is wrong, instead of asking again and again', async () => {
+    for (const secondsLeft of [-60, 600]) {
+      const { client, sent } = scripted([token(secondsLeft)]);
+      const gateway = createGateway(offline(), pauses, () => client);
+      const events = { onCode: () => {}, onScanned: () => {} };
+      await expect(gateway.scanIn(events, new AbortController().signal)).rejects.toMatchObject({
+        failure: 'clock',
+      });
+      expect(sent).toEqual(['auth.exportLoginToken']);
+      await client.destroy();
+    }
+  });
+
+  it('hears the server only on the client made for a scan, and keeps no update state', () => {
+    expect(createClient(() => {}).params.disableUpdates).toBe(true);
+    const hearing = createClient(() => {}, true);
+    expect(hearing.params.disableUpdates).toBe(false);
+    expect(hearing.updates).toBeUndefined();
   });
 
   it('knows the errors that mean a key is dead', () => {

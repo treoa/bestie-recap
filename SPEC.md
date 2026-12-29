@@ -62,7 +62,7 @@ Handle empty chats, one-sided chats, very few messages, time zone changes and th
 ## 5. Part A: Recap Page
 Flow:
 1. Intro: value, privacy promise, unofficial notice, "Try demo", "Make my recap" and, once something is saved, "My recaps".
-2. Phone number with country picker.
+2. Phone number with country picker, or a QR code that a phone already logged in scans (added 30 December 2026).
 3. Login code, with the delivery method shown, resend and expiry handling.
 4. Two-step verification password, only if required.
 5. Friend picker: private chats with real people only, with search. Exclude bots, groups, channels, Saved Messages and deleted accounts.

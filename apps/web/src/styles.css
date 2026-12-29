@@ -197,6 +197,14 @@ h2 {
 }
 
 /* A file input cannot be styled, so its label is the button. */
+/* Scanned from across a desk: as large as the column allows, up to a comfortable size. */
+.qr {
+  align-self: center;
+  width: min(100%, 280px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
 label.button:focus-within {
   outline: 3px solid var(--black);
   outline-offset: 2px;

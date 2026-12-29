@@ -65,6 +65,38 @@ test('runs under the policy, keeps to Telegram hosts and stores nothing', async 
   expect(await context.cookies()).toEqual([]);
 });
 
+test('asks for a QR login token in the real build, under the policy', async ({ page }) => {
+  const sockets: string[] = [];
+  let bytes = 0;
+  await page.routeWebSocket(/.*/, (socket) => {
+    sockets.push(socket.url());
+    socket.onMessage((message) => {
+      bytes += message.length;
+    });
+  });
+  await watchStorage(page);
+  await page.addInitScript(() => {
+    const violations: string[] = [];
+    Object.assign(window, { __violations: violations });
+    document.addEventListener('securitypolicyviolation', (event) => {
+      violations.push(`${event.violatedDirective} ${event.blockedURI}`);
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Make my recap' }).click();
+  await page.getByRole('button', { name: /Scan a QR code/ }).click();
+  await expect.poll(() => bytes).toBeGreaterThan(0);
+  expect(sockets.filter((url) => !ALLOWED.test(url))).toEqual([]);
+
+  // The request will never be answered, and Cancel does not wait for it.
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('button', { name: 'Make my recap' })).toBeVisible({ timeout: 5000 });
+  expect(
+    await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations),
+  ).toEqual([]);
+  expect(await stored(page)).toEqual(NOTHING_STORED);
+});
+
 test('takes up a kept login in the real build, without a code or a database', async ({ page }) => {
   const sockets: string[] = [];
   let bytes = 0;

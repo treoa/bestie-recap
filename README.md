@@ -52,6 +52,17 @@ Test the built site: the Content-Security-Policy is only there. A phone needs th
 over HTTPS, because browsers offer no encryption functions to a plain `http://` address
 other than localhost.
 
+## Logging in by QR code
+
+"Scan a QR code" on the first login step shows a code that a phone already in Telegram scans
+under Settings > Devices > Link Desktop Device. No number or login code is typed; an account
+with two-step verification is still asked for its password. It needs two screens: both
+official phone apps refuse the login link when it is opened on the phone itself
+([Android](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java#L4177-L4183),
+[iOS](https://github.com/TelegramMessenger/Telegram-iOS/blob/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/submodules/TelegramUI/Sources/OpenUrl.swift#L591-L603)).
+It gives the same access as the code does ([protocol](https://core.telegram.org/api/qr-login)).
+Tried against a stand-in only, not yet with a real phone.
+
 ## A recap without logging in
 
 In Telegram Desktop: open the chat, then its menu, "Export chat history", format
@@ -178,6 +189,8 @@ it, so leave it out of `.env.local`.
   deletion after seven days of use without a visit
   ([WebKit](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/)) drops
   the key without logging out. It can always be ended under Settings > Devices.
+- For a QR login the client takes what Telegram sends unasked, which is how a scan is
+  announced. The library keeps no update state then, and the app reads none of the rest.
 - One tab at a time uses the login. Telegram ends a key that arrives over two connections at
   once ([errors](https://core.telegram.org/api/errors)).
 - If the browser will not store it, the login lives in memory and ends on leaving or after

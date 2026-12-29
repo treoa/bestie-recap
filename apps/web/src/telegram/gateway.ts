@@ -73,6 +73,7 @@ export type Failure =
   | 'flood'
   | 'session-lost'
   | 'elsewhere'
+  | 'clock'
   | 'network'
   | 'unknown';
 
@@ -97,7 +98,20 @@ export type Reading = 'chats' | 'history';
 
 export type PauseListeners = Record<Reading, (seconds: number) => void>;
 
+/** What a login by scanned code tells the screen as it goes. */
+export interface ScanEvents {
+  /** A link to draw as a QR code. A new one comes each time the last runs out. */
+  onCode: (link: string) => void;
+  /** A phone has scanned it, and the login is being finished. */
+  onScanned: () => void;
+}
+
 export interface Gateway {
+  /**
+   * Logs in without a number or a code: a phone that is already in scans a QR code. Waits
+   * for that until `signal` aborts.
+   */
+  scanIn(events: ScanEvents, signal: AbortSignal): Promise<'password' | 'signed-in'>;
   sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'>;
   resendCode(): Promise<SentCode>;
   signIn(code: string): Promise<'password' | 'signed-in'>;

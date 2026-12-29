@@ -461,6 +461,107 @@ test('a browser that refuses locks can still log in', async ({ page }) => {
   await toPicker(page);
 });
 
+/** The fake's stand-in for the phone that scans. */
+const scanned = (page: Page, answer: 'password' | 'signed-in' | 'clock') =>
+  page.evaluate((given) => {
+    (window as unknown as { __scan: (value: string) => void }).__scan(given);
+  }, answer);
+
+const toCode = async (page: Page) => {
+  await page.goto('/');
+  await button(page, 'Make my recap').click();
+  await button(page, 'Scan a QR code: no number, no code').click();
+  await expect(page.getByRole('img', { name: 'QR code for logging in' })).toBeVisible();
+};
+
+test('a scanned code logs in with nothing typed, and the login is kept', async ({ page }) => {
+  await toCode(page);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  await scanned(page, 'signed-in');
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  expect(await count(page, 'sendCode')).toBe(0);
+  expect(await keptLogin(page)).not.toBeNull();
+
+  await page.reload();
+  await button(page, 'Make my recap').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  expect(await count(page, 'scanIn')).toBe(0);
+});
+
+test('an account with a password is asked for it after the scan', async ({ page }) => {
+  await toCode(page);
+  await scanned(page, 'password');
+  await page.getByLabel('Password', { exact: true }).fill('open sesame');
+  await button(page, 'Log in').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+});
+
+test('the phone number is still one press away, and the wait for a scan stops', async ({
+  page,
+}) => {
+  await toCode(page);
+  await button(page, 'Use a phone number instead').click();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+  await expect.poll(() => count(page, 'scanStopped')).toBe(1);
+  await page.getByLabel('Phone number').fill('+7 700 000 0000');
+  await button(page, 'Send code').click();
+  await enterCode(page);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+});
+
+test('going to the phone form while the QR step is still loading leaves it usable', async ({
+  page,
+}) => {
+  await page.route('**/assets/fake-*.js', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await route.continue();
+  });
+  await page.goto('/');
+  await button(page, 'Make my recap').click();
+  await button(page, 'Scan a QR code: no number, no code').click();
+  await button(page, 'Use a phone number instead').click();
+  await page.getByLabel('Phone number').fill('+7 700 000 0000');
+  await expect(button(page, 'Send code')).toBeEnabled();
+});
+
+test('leaving the QR code stops the wait and says nothing about logging out', async ({ page }) => {
+  await toCode(page);
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect.poll(() => count(page, 'scanStopped')).toBe(1);
+  // In case a phone had said yes unheard. Nothing on screen waits for it or reports it.
+  await expect.poll(() => count(page, 'logOut')).toBe(1);
+  await expect(page.getByText('could not log out', { exact: false })).toHaveCount(0);
+});
+
+test('a phone login left unanswered is logged out before a scan gives its connection up', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await button(page, 'Make my recap').click();
+  await page.getByLabel('Phone number').fill('+7 700 000 0000');
+  await button(page, 'Send code').click();
+  await enterCode(page, '33333');
+  await expect(alert(page)).toContainText('did not answer');
+  await button(page, 'Change the number').click();
+  await button(page, 'Scan a QR code: no number, no code').click();
+  await expect(page.getByRole('img', { name: 'QR code for logging in' })).toBeVisible();
+  const made = await calls(page);
+  expect(made.indexOf('logOut')).toBeGreaterThan(made.indexOf('signIn'));
+  expect(made.indexOf('logOut')).toBeLessThan(made.indexOf('scanIn'));
+});
+
+test('a failed scan says why and offers a new code', async ({ page }) => {
+  await toCode(page);
+  await scanned(page, 'clock');
+  await expect(alert(page)).toContainText('clock looks wrong');
+  await button(page, 'Show a new code').click();
+  await expect(page.getByRole('img', { name: 'QR code for logging in' })).toBeVisible();
+});
+
 test('a login left unused for a week is ended on the next visit', async ({ page }) => {
   await toPicker(page);
   await alterLogin(page, { usedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });

@@ -1,7 +1,8 @@
 // The only file that knows about the Telegram library. It is loaded on demand, so the demo
 // never downloads or runs any of it.
 //
-// What it calls: auth.* and account.getPassword to sign in and out; users.getUsers to check
+// What it calls: auth.* (a scanned code included) and account.getPassword to sign in and out;
+// updates.getState, which the library sends on the client that waits for a scan; users.getUsers to check
 // a kept login; messages.getDialogs, messages.getHistory, contacts.getTopPeers,
 // contacts.getContacts and contacts.search to read; plus the library's own connection
 // housekeeping. It never sends, marks as read,
@@ -31,6 +32,7 @@ import {
   resendCode,
   sendCode,
   signIn,
+  signInQr,
 } from '@mtcute/web/methods.js';
 import { apiHash, apiId } from './config.ts';
 import {
@@ -40,6 +42,7 @@ import {
   type Gateway,
   type PauseListeners,
   type Reading,
+  type ScanEvents,
   type SentCode,
 } from './gateway.ts';
 
@@ -47,6 +50,12 @@ import {
 const SERVICE_NOTIFICATIONS_ID = 777000;
 /** A login step that gets no answer for this long is reported, not left spinning. */
 const AUTH_TIMEOUT_MS = 45_000;
+/**
+ * A QR login token usually lasts 30 seconds (core.telegram.org/api/qr-login), and the library
+ * waits for its end by this device's clock. Outside these bounds the clock is wrong: it
+ * would ask for code after code without a pause, or leave a dead one on screen.
+ */
+const SCAN_CODE_LEFT_MS = { least: 8_000, most: 90_000 };
 const LOGOUT_TIMEOUT_MS = 12_000;
 /** A search or the ranking that takes longer is given up on. */
 const LOOKUP_TIMEOUT_MS = 20_000;
@@ -83,7 +92,11 @@ export function middlewares(onPause: OnPause): RpcCallMiddleware[] {
   ];
 }
 
-export function createClient(onPause: OnPause): BaseTelegramClient {
+/**
+ * `hearsScan`: a client that takes what the server sends unasked, which is how a scanned QR
+ * code is announced. It stores and reads none of the rest.
+ */
+export function createClient(onPause: OnPause, hearsScan = false): BaseTelegramClient {
   return new BaseTelegramClient({
     apiId,
     apiHash,
@@ -92,8 +105,9 @@ export function createClient(onPause: OnPause): BaseTelegramClient {
     storage: new MemoryStorage(),
     // No beforeunload hook: it would tear the client down even if the user stays.
     storageOptions: { cleanup: false },
-    // No update stream: we read history once and have no use for live events.
-    disableUpdates: true,
+    // No update stream: we read history once and have no use for live events. With
+    // `updates: false` the library keeps no update state and fetches nothing to catch up.
+    ...(hearsScan ? { disableUpdates: false, updates: false as const } : { disableUpdates: true }),
     // The library logs warnings by default, and nothing about a login may be logged.
     logLevel: 0,
     // What Settings > Devices shows. The default carries the whole user agent.
@@ -137,6 +151,7 @@ export function toGatewayError(error: unknown): GatewayError {
       case 'EMAIL_VERIFY_EXPIRED':
         return new GatewayError('code-invalid');
       case 'PHONE_CODE_EXPIRED':
+      case 'AUTH_TOKEN_EXPIRED':
       case 'AUTH_RESTART':
         return new GatewayError('code-expired');
       case 'SEND_CODE_UNAVAILABLE':
@@ -262,7 +277,13 @@ export function toMessage(message: Readable): Message | null {
   return { ...base, ...mediaKind(message), ...(text ? { text } : {}) };
 }
 
-export function createGateway(client: BaseTelegramClient, pauses: PauseListeners): Gateway {
+export function createGateway(
+  first: BaseTelegramClient,
+  pauses: PauseListeners,
+  /** Makes the client that a login by scanned code needs in place of `first`. */
+  hearing?: () => BaseTelegramClient,
+): Gateway {
+  let client = first;
   // What a sign-in step needs from the one before. Held here, never shown or stored.
   let pending: { phone: string; hash: string; route: CodeRoute } | null = null;
   let me = '';
@@ -360,6 +381,67 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
   let searchBlockedUntil = 0;
 
   return {
+    async scanIn({ onCode, onScanned }: ScanEvents, signal) {
+      if (hearing && client === first) {
+        client = hearing();
+        await first.destroy().catch(() => {});
+      }
+      const stop = new AbortController();
+      const abort = () => {
+        stop.abort();
+      };
+      // Raced as well as signalled: the library cannot be interrupted while it downloads
+      // its cipher code or moves to another data centre.
+      const stopped = new Promise<never>((_resolve, reject) => {
+        stop.signal.addEventListener('abort', () => {
+          reject(stop.signal.reason as Error);
+        });
+      });
+      signal.addEventListener('abort', abort);
+      if (signal.aborted) abort();
+      // A time limit for the first code, and again for finishing once it is scanned. The
+      // wait for a phone has none.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const limit = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          stop.abort(new GatewayError('network'));
+        }, AUTH_TIMEOUT_MS);
+      };
+      limit();
+      try {
+        const user = await Promise.race([
+          stopped,
+          signInQr(client, {
+            abortSignal: stop.signal,
+            onQrScanned: () => {
+              limit();
+              onScanned();
+            },
+            onUrlUpdated: (link, expires) => {
+              clearTimeout(timer);
+              const left = expires.getTime() - Date.now();
+              if (left < SCAN_CODE_LEFT_MS.least || left > SCAN_CODE_LEFT_MS.most) {
+                throw new GatewayError('clock');
+              }
+              onCode(link);
+            },
+          }),
+        ]);
+        me = user.firstName;
+        return 'signed-in';
+      } catch (error) {
+        // Our own time limit, however the library reported being stopped.
+        if (stop.signal.reason instanceof GatewayError) throw stop.signal.reason;
+        const failure = toGatewayError(error);
+        if (failure.code === 'SESSION_PASSWORD_NEEDED') return 'password';
+        throw failure;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+      }
+    },
+
     async sendCode(phone) {
       try {
         const sent = await timed(async (abortSignal) => {
@@ -653,8 +735,8 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
 
 export function connect(): Gateway {
   const pauses: PauseListeners = { chats: () => {}, history: () => {} };
-  const client = createClient((seconds, during) => {
+  const onPause: OnPause = (seconds, during) => {
     pauses[during](seconds);
-  });
-  return createGateway(client, pauses);
+  };
+  return createGateway(createClient(onPause), pauses, () => createClient(onPause, true));
 }
