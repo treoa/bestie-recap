@@ -15,6 +15,7 @@ export function End({
   link,
   stuck,
   saved,
+  messagesKept,
   loggedIn,
   kept,
   loggingOut,
@@ -33,6 +34,8 @@ export function End({
   stuck: boolean;
   /** Whether the browser took the recap. */
   saved: boolean;
+  /** Whether the messages it was counted from are on the device too. */
+  messagesKept: boolean;
   /** The login is still open: it may have been ended behind the story. */
   loggedIn: boolean;
   /** Whether that login stays on the device when you leave. */
@@ -65,7 +68,7 @@ export function End({
       : source === 'link'
         ? [mine.linked, saved ? mine.saved : mine.notKept, images]
         : [
-          mine.counted,
+          messagesKept && live ? mine.countedKept : mine.counted,
           saved ? mine.saved : t.kept.notSaved,
           source === 'file' ? mine.fileRead : login,
           sharing ? mine.sent : null,

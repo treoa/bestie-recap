@@ -81,7 +81,7 @@ Login details:
 - Never log login inputs.
 
 Session:
-- Never store messages. Never use sessionStorage or IndexedDB.
+- Messages never leave the device. A copy of the site with an address of its own keeps the ones it read, so that a recap can be counted again without reading the chat again (asked 30 December 2026; it replaces "never store messages"). They are kept in IndexedDB, packed and encrypted with a key the browser will not hand out, only while the login is kept, and go with the login, with the recap when it is deleted, and with the 7 days. A chat with a message set to delete itself is never kept (Telegram API terms 1.4). Built with `VITE_KEEP_MESSAGES=1`; off otherwise. Never use sessionStorage.
 - Keep the login on the device, so that another recap needs no code, also after a reload or another day (asked 30 December 2026; it replaces "memory only"). Only the session key, the account number and the first name go to localStorage, never the library's own store, which would hold contacts. Leaving never ends it. "Log out" does, and takes it off the device before anything is sent; so do the week below and Telegram itself. One tab at a time uses it, as Telegram ends a key used over two connections at once.
 - A login unused for 7 days is ended the next time the site is opened. The 7 days was chosen while building and has not been confirmed.
 - A login the browser will not store is ended on leaving and after 15 idle minutes, as before.

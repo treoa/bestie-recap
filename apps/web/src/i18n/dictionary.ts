@@ -36,6 +36,7 @@ export interface Dictionary {
       totals: string;
       logout: string;
       saved: string;
+      messages: string;
     };
     tryDemo: string;
     makeMine: string;
@@ -44,6 +45,7 @@ export interface Dictionary {
   /** Said after a fresh count. */
   kept: {
     saved: string;
+    savedWithMessages: string;
     notSaved: string;
     sent: string;
     sentDetail: string;
@@ -250,6 +252,7 @@ export interface Dictionary {
     lead: string;
     points: {
       counted: string;
+      countedKept: string;
       saved: string;
       kept: string;
       stillIn: string;

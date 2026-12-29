@@ -22,6 +22,8 @@ export const en: Dictionary = {
       logout:
         'This browser stays logged in, so your next recap needs no code. Anyone who uses it can then open your chats, so log out on a shared computer. A login unused for 7 days is ended when you next open the site, if the browser still has it.',
       saved: 'Finished recaps are saved on this device, with names and most used words.',
+      messages:
+        'The messages read are kept here too, locked, so a recap can be redone without reading the chat again. One edited or deleted in Telegram later stays as it was. Chats with auto-delete are not kept. Logging out deletes them.',
     },
     tryDemo: 'Try demo',
     makeMine: 'Make my recap',
@@ -30,6 +32,8 @@ export const en: Dictionary = {
   kept: {
     saved:
       'Saved on this device, so you will not have to read this chat again. It holds both first names, counts and dates, top emojis and your most used and drawn-out words, not the messages. The last 12 are kept.',
+    savedWithMessages:
+      'Saved on this device: both first names, counts and dates, top emojis and your most used and drawn-out words. The messages read are kept too, locked, so a recap can be redone without reading the chat again. Logging out deletes the messages, not the recap. The last 12 are kept.',
     notSaved: 'This browser would not save the recap, so it lasts only while the page is open.',
     sent: 'We save rounded totals for the two of you for analytics. No messages, words or names.',
     sentDetail:
@@ -306,6 +310,8 @@ export const en: Dictionary = {
     lead: 'What happened to your data:',
     points: {
       counted: 'Your messages were counted in this browser and their text was not kept.',
+      countedKept:
+        'Your messages were counted in this browser and are kept here, locked, until you log out.',
       saved: 'The recap is saved on this device: delete it from My recaps.',
       kept: 'This browser stays logged in. Log out when you are done, above all on a shared computer.',
       stillIn: 'You are still logged in. Going back to the start logs you out.',

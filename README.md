@@ -140,7 +140,8 @@ Demo mode needs none. `.env.example` lists the variables for login and the bot.
 `VITE_TG_API_ID` and `VITE_TG_API_HASH` are readable by anyone who opens the built
 site: a browser-only app cannot hide them. `VITE_SHARE_NUMBERS=1` turns on the sending of
 rounded totals, the links to other devices and the notices about both; `pages:build` sets
-it, so leave it out of `.env.local`.
+it, so leave it out of `.env.local`. `VITE_KEEP_MESSAGES=1` keeps the messages read on the
+user's device (below); set it only for a site with an address of its own.
 
 ## Privacy design
 
@@ -177,6 +178,23 @@ it, so leave it out of `.env.local`.
   counts and dates, top emojis and each one's most used and drawn-out words. Never
   messages. Anyone using the
   same browser can open them; "My recaps" deletes them. No cookies, and nothing is logged.
+- A build with `VITE_KEEP_MESSAGES=1` also keeps the messages it read, so that a recap can
+  be counted again without reading the chat again, and a later build with a new figure can
+  fill it in. They are the text, time, sender and kind of each message of the year, in the
+  browser's IndexedDB, gzipped and encrypted with AES-GCM under a key that cannot be read
+  out of the browser. That keeps readable words off the disk; it does not protect against
+  whoever can run a script on the site's address, who can use the key, and has the login
+  too. They never leave the device. Kept only for chats whose recap is saved and only while
+  the login is kept; "Log out", the unused week, a login Telegram has ended and deleting
+  the recap delete them. A chat with a message set to delete itself is never kept:
+  Telegram's [API terms](https://core.telegram.org/api/terms) forbid keeping such content
+  from disappearing, and the caption of view-once media is not read at all. Each copy is marked with its login and time zone, and is not used under
+  another. Counting again reads only what is newer than the copy, so a message edited or
+  deleted in Telegram since stays in the copy as it was. When a new build has a new figure,
+  saved recaps are counted again from the copies on the next visit; one with no copy is
+  dropped, as before. A figure built from something the copy does not hold, such as
+  reactions, would still need one full reading. The published site does not have this on:
+  it shares its address.
 - Login reads only: it lists chats, asks for Telegram's most-messaged ranking, reads each
   chat you pick and, if you search, reads your contact list and sends the typed text to
   Telegram's search.
@@ -243,7 +261,8 @@ of that name ([plans](https://docs.github.com/en/get-started/learning-about-gith
 
 1. Build with `PAGES_BASE=/ pnpm --filter @bestie/web pages:build` and publish to that
    repository, built files only.
-2. Set `SITE` in `wrangler.jsonc` to the new address and `pnpm cf:deploy`.
+2. Set `SITE` in `wrangler.jsonc` to the new address and `pnpm cf:deploy`. To keep read
+   messages on users' devices, add `VITE_KEEP_MESSAGES=1` to the build in step 1.
 3. Replace the old site with a page that removes `bestie-recap-login` from localStorage
    and links to the new one. A plain redirect would leave logins behind on the old address.
 

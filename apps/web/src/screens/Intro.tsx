@@ -1,4 +1,5 @@
 import type { Dictionary } from '../i18n/dictionary.ts';
+import { keepsMessages } from '../messages.ts';
 import { listSaved } from '../saved.ts';
 import { sharing } from '../share/numbers.ts';
 import { heroImage } from './art.ts';
@@ -25,7 +26,7 @@ export function Intro({
   onSaved: () => void;
 }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
-  const { chat, noServer, totals, logout, saved } = t.intro.privacy;
+  const { chat, noServer, totals, logout, saved, messages } = t.intro.privacy;
   const kept = listSaved().length;
   return (
     <main className="page">
@@ -69,7 +70,13 @@ export function Intro({
       <section className="panel" aria-labelledby="privacy-title">
         <h2 id="privacy-title">{t.intro.privacyTitle}</h2>
         <ul>
-          {[chat, sharing ? totals : noServer, logout, saved].map((point) => (
+          {[
+            chat,
+            sharing ? totals : noServer,
+            logout,
+            saved,
+            ...(keepsMessages ? [messages] : []),
+          ].map((point) => (
             <li key={point}>{point}</li>
           ))}
         </ul>

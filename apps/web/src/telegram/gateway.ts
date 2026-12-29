@@ -59,6 +59,8 @@ export interface HistoryPage {
   messages: Message[];
   /** Pass back for the next older page, null when there is none. */
   next: Cursor | null;
+  /** Some of them are set to delete themselves. */
+  temporary?: boolean;
 }
 
 export type Failure =

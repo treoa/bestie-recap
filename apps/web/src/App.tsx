@@ -12,6 +12,8 @@ import { SavedList } from './screens/SavedList.tsx';
 import { Story } from './screens/Story.tsx';
 import { isLink } from './share/link.ts';
 import { configured } from './telegram/config.ts';
+import { countAgain, forgetAllMessages, keepsMessages } from './messages.ts';
+import { recountSaved } from './saved.ts';
 import { forgetLogin, keptLogin, unused } from './telegram/kept-login.ts';
 import { loadGateway } from './telegram/load.ts';
 import { endKept, type Farewell } from './telegram/session.ts';
@@ -201,6 +203,7 @@ export function App() {
   const logOut = () => {
     const kept = keptLogin();
     forgetLogin();
+    void forgetAllMessages();
     setLoggedIn(false);
     // Login screens that are open end their own login as they go, its key being off the
     // device now. Otherwise it is ended from here.
@@ -213,12 +216,23 @@ export function App() {
     home();
   };
 
+  // What an earlier build saved is counted again from the kept messages. After the first
+  // paint: a slow or stuck database must not hold up the page.
+  const [, setRecounted] = useState(0);
+  useEffect(() => {
+    if (!keepsMessages) return;
+    void recountSaved(countAgain).then((back) => {
+      if (back) setRecounted((times) => times + 1);
+    });
+  }, []);
+
   // A login left unused is ended the next time the site is opened.
   useEffect(() => {
     const soon = setTimeout(() => {
       const kept = keptLogin();
       if (!kept || !unused(kept)) return;
       forgetLogin();
+      void forgetAllMessages();
       watchLogout(endKept(loadGateway, kept.key));
     }, 0);
     return () => {
@@ -329,6 +343,7 @@ export function App() {
           link={source === 'link' ? link : undefined}
           stuck={stuck}
           saved={recap?.kept !== false}
+          messagesKept={recap?.messagesKept === true}
           loggedIn={loggedIn}
           kept={keptLogin() !== null}
           onLogOut={logOutHome}

@@ -15,10 +15,12 @@ From the repo root (Node 24+, pnpm 9.15):
 ## Hard rules
 
 - Telegram access is read only: never send, mark as read or change anything in an account.
-- Nothing is logged and messages are never stored. Finished recaps (names and counts) are kept in localStorage by `apps/web/src/saved.ts`.
+- Nothing is logged. Finished recaps (names and counts) are kept in localStorage by `apps/web/src/saved.ts`.
+- Messages never leave the device. Only a build with `VITE_KEEP_MESSAGES=1` keeps them, encrypted, in IndexedDB (`apps/web/src/messages.ts`), for counting a recap again; they go with the login. Don't set it for a shared address.
+- A new figure in `RecapStats` drops saved recaps that lack it, unless `recountSaved` (`saved.ts`, run from `App.tsx`) can count them again from kept messages.
 - The login is kept in localStorage by `apps/web/src/telegram/kept-login.ts`, so a new recap needs no code (user's choice, 30 Dec 2026). That key is the whole account: it never leaves the browser except to Telegram, and only "Log out", a week unused or a dead key removes it. One tab at a time connects (`telegram/one-tab.ts`).
 - In Part A nothing leaves the browser except to Telegram, with two exceptions (SPEC rule 4), both to our Worker (`apps/web/worker`): rounded pair totals, sent once for each newly counted recap, with a notice; and, only when asked, a locked copy of a finished recap for another device (`apps/web/src/share/link.ts`). Adding a field to the totals needs the user's yes.
-- Lint bans the storage and network globals and `console` in `apps/web/src`; don't work around it. `fetch` is allowed in `apps/web/src/share/numbers.ts` and `link.ts` alone, `localStorage` in `apps/web/src/saved.ts` and `telegram/kept-login.ts` alone.
+- Lint bans the storage and network globals and `console` in `apps/web/src`; don't work around it. `fetch` is allowed in `apps/web/src/share/numbers.ts` and `link.ts` alone, `localStorage` in `apps/web/src/saved.ts` and `telegram/kept-login.ts` alone, `indexedDB` in `apps/web/src/messages.ts` alone.
 - A file that is the Worker's entry may export only handlers, or the runtime refuses to start.
 - No AI or ML on Telegram data, only plain statistics. This is about the product, not about using agents to write it.
 - Never ask for a login code or password, and don't open `apps/web/.env.local`. The user does real logins in their own browser; tests use fakes.

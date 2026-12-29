@@ -1,13 +1,16 @@
 // Finished recaps kept on this device, so that a chat need not be read twice. An entry
 // holds two first names and the counts, which include each one's most used words. Never
-// messages, and nothing of the login, which telegram/kept-login.ts keeps apart. Lint
-// allows storage in these two files alone.
+// messages, which messages.ts keeps apart, and nothing of the login, which
+// telegram/kept-login.ts does. Lint allows localStorage here and there alone.
 
 import { computeRecap, type RecapStats } from '@bestie/core';
 import { storyPages } from './cards/pages.ts';
 import type { Recap } from './demo.ts';
+import { forgetAllMessages, forgetMessages, keepsMessages, type Chat } from './messages.ts';
 
 const KEY = 'bestie-recap';
+/** Entries an earlier build saved, waiting to be counted again from their kept messages. */
+const ASIDE = 'bestie-recap-old';
 /** Raised when a figure changes meaning. A missing one is caught by its name anyway. */
 export const VERSION = 2;
 const MOST = 12;
@@ -20,6 +23,9 @@ export interface Saved {
   /** The locked copy this device put online, and the `savedAt` of the count it holds. */
   online?: { link: string; of: number };
 }
+
+/** An entry as it was written, in whatever shape an earlier build gave it. */
+type Old = Partial<Saved> & { friend: string };
 
 // An entry from before a figure existed is dropped, not patched: a card would break on it.
 const FIGURES = Object.keys(
@@ -52,20 +58,49 @@ export function listSaved(): Saved[] {
     return [];
   }
   if (text === null) return [];
-  let recaps: unknown[] = [];
+  let all: unknown[] = [];
   let found: Saved[] = [];
   try {
     const kept = JSON.parse(text) as { version?: unknown; recaps?: unknown } | null;
     // Saved by a newer copy of the app, with this tab left open: not ours to delete.
     if (typeof kept?.version === 'number' && kept.version > VERSION) return [];
-    if (kept?.version === VERSION && Array.isArray(kept.recaps)) recaps = kept.recaps;
-    found = recaps.filter(isSaved);
+    if (Array.isArray(kept?.recaps)) all = kept.recaps;
+    if (kept?.version === VERSION) found = all.filter(isSaved);
   } catch {
     // Not ours to read any more: it goes, below.
   }
-  // What cannot be shown is not kept: nobody could see it or delete it.
-  if (found.length === 0 || found.length !== recaps.length) write(found);
+  // What cannot be shown is not kept: nobody could see it or delete it. Where messages are
+  // kept it is set aside first, to be counted again from them.
+  if (found.length === 0 || found.length !== all.length) {
+    if (keepsMessages) {
+      const shown: unknown[] = found;
+      const rest = all.filter((entry) => !shown.includes(entry));
+      if (rest.length > 0) setAside([...aside(), ...rest]);
+    }
+    write(found);
+  }
   return found;
+}
+
+function aside(): Old[] {
+  try {
+    const kept = JSON.parse(localStorage.getItem(ASIDE) ?? '[]') as unknown;
+    if (!Array.isArray(kept)) return [];
+    return (kept as (Partial<Old> | null)[]).filter(
+      (entry): entry is Old => typeof entry?.friend === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function setAside(entries: unknown[]): void {
+  try {
+    if (entries.length === 0) localStorage.removeItem(ASIDE);
+    else localStorage.setItem(ASIDE, JSON.stringify(entries));
+  } catch {
+    // Then what could not be shown is gone, as it would be without kept messages.
+  }
 }
 
 /** True when a newer copy of the app has written: its data is not ours to replace. */
@@ -88,6 +123,32 @@ function write(recaps: Saved[]): boolean {
   } catch {
     return false;
   }
+}
+
+const firstOf = (entry: Old) => entry.stats?.firstMessage?.timestamp ?? null;
+
+/** Counted or deleted since, so an earlier build's entry for this chat must not come back. */
+function supersede(entry: Saved): void {
+  const waiting = aside();
+  const rest = waiting.filter(
+    (old) => old.friend !== entry.friend || firstOf(old) !== firstOf(entry),
+  );
+  if (rest.length !== waiting.length) setAside(rest);
+}
+
+/** For a build that keeps no messages, after one that did: nothing is left to count from. */
+export function dropSetAside(): void {
+  if (aside().length > 0) setAside([]);
+}
+
+/** Messages are kept for saved recaps alone, those waiting to be counted again included. */
+function prune(): void {
+  // A newer build's recaps are not listed here, and their messages are not ours to delete.
+  if (newer()) return;
+  void forgetMessages((chat: Chat) => {
+    const saved: Old[] = [...listSaved(), ...aside()];
+    return !saved.some((entry) => chat.name === entry.friend && chat.first === firstOf(entry));
+  });
 }
 
 // Two friends may share a first name, but not the second their year began.
@@ -122,7 +183,15 @@ export function keep(recap: Recap, now = Date.now()): boolean {
   const earlier = savedFor(recap);
   // The earlier count's copy stays known, so that it can still be deleted.
   if (earlier?.online) entry.online = earlier.online;
-  return write([entry, ...listSaved().filter((kept) => !sameChat(kept, entry))].slice(0, MOST));
+  const done = write(
+    [entry, ...listSaved().filter((kept) => !sameChat(kept, entry))].slice(0, MOST),
+  );
+  if (done) {
+    supersede(entry);
+    // The oldest may have been pushed out.
+    prune();
+  }
+  return done;
 }
 
 /** Notes, or with `undefined` forgets, the online copy of a saved entry. */
@@ -137,10 +206,50 @@ export function setOnline(entry: Saved, online: Saved['online']): boolean {
 }
 
 export function forget(entry: Saved): boolean {
-  return write(listSaved().filter((kept) => !sameChat(kept, entry)));
+  const done = write(listSaved().filter((kept) => !sameChat(kept, entry)));
+  supersede(entry);
+  prune();
+  return done;
 }
 
-export const forgetAll = (): boolean => write([]);
+export function forgetAll(): boolean {
+  dropSetAside();
+  void forgetAllMessages();
+  return write([]);
+}
+
+/**
+ * Counts again what an earlier build saved and this one cannot show. `count` answers 'none'
+ * when nothing is kept for the chat, and the entry goes; after 'failed' it waits for the
+ * next visit. True when a recap came back.
+ */
+export async function recountSaved(
+  count: (name: string, first: number | null) => Promise<RecapStats | 'none' | 'failed'>,
+): Promise<boolean> {
+  listSaved();
+  let back = false;
+  for (const old of aside()) {
+    const counted = await count(old.friend, firstOf(old));
+    if (counted === 'failed') continue;
+    // Read again: it may have been deleted while it was counted, here or in another tab.
+    const waiting = aside();
+    const rest = waiting.filter(
+      ({ friend, savedAt }) => friend !== old.friend || savedAt !== old.savedAt,
+    );
+    if (rest.length === waiting.length) continue;
+    const entry: unknown = { ...old, stats: counted };
+    const shown = listSaved();
+    // A newer count of the same chat wins.
+    if (isSaved(entry) && !shown.some((kept) => sameChat(kept, entry))) {
+      const next = [...shown, entry].sort((a, b) => b.savedAt - a.savedAt).slice(0, MOST);
+      if (!write(next)) continue;
+      back = true;
+    }
+    setAside(rest);
+  }
+  prune();
+  return back;
+}
 
 export const toRecap = ({ me, friend, stats }: Saved): Recap => ({
   me,

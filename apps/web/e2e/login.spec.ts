@@ -512,6 +512,174 @@ test('the phone number is still one press away, and the wait for a scan stops', 
   await expect(heading(page)).toHaveText('Who is your bestie?');
 });
 
+/** The rows of the message store, with any bytes read as text, as someone at the disk would. */
+const storedMessages = (page: Page) =>
+  page.evaluate(async () => {
+    const present = (await indexedDB.databases()).some(
+      ({ name }) => name === 'bestie-recap-messages',
+    );
+    if (!present) return null;
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const asked = indexedDB.open('bestie-recap-messages');
+      asked.onsuccess = () => {
+        resolve(asked.result);
+      };
+    });
+    const rows = await new Promise<Record<string, unknown>[]>((resolve) => {
+      const asked = database.transaction('chats').objectStore('chats').getAll();
+      asked.onsuccess = () => {
+        resolve(asked.result as Record<string, unknown>[]);
+      };
+    });
+    database.close();
+    return rows.map(({ data, iv, ...plain }): Record<string, unknown> => ({
+      ...plain,
+      iv: (iv as Uint8Array).length,
+      bytes: (data as ArrayBuffer).byteLength,
+      text: new TextDecoder().decode(data as ArrayBuffer),
+    }));
+  });
+
+const countDana = async (page: Page) => {
+  await pick(page, 'Dana');
+  const said = page.getByText('messages with Dana were counted', { exact: false });
+  await expect(said).toBeVisible();
+  return said.innerText();
+};
+
+test('counting a chat again asks only for what is new, from messages kept locked', async ({
+  page,
+}) => {
+  await toPicker(page);
+  const first = await countDana(page);
+  const pages = await count(page, 'history');
+  expect(pages).toBeGreaterThan(1);
+  await expect(page.getByText('The messages read are kept too', { exact: false })).toBeVisible();
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  const [row] = (await storedMessages(page)) ?? [];
+  expect(row).toMatchObject({ name: 'Dana', year: 2026, iv: 12 });
+  expect(Object.keys(row ?? {}).sort()).toEqual(
+    ['bytes', 'first', 'friend', 'iv', 'login', 'name', 'text', 'timeZone', 'year'],
+  );
+  // A digest of the login, not the login itself.
+  expect(row?.['login']).not.toContain((await keptLogin(page))?.key);
+  // Neither the words of the chat nor the shape they were packed from.
+  expect(row?.['text']).not.toMatch(/did you eat|"sender"|"timestamp"/);
+
+  await button(page, 'Pick another chat').click();
+  expect(await countDana(page)).toBe(first);
+  expect(await count(page, 'history')).toBe(pages + 1);
+});
+
+/** Rewrites a plain field of every row, as another login or another zone would have. */
+const spoil = (page: Page, field: 'login' | 'timeZone') =>
+  page.evaluate(async (name) => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const asked = indexedDB.open('bestie-recap-messages');
+      asked.onsuccess = () => {
+        resolve(asked.result);
+      };
+    });
+    const store = database.transaction('chats', 'readwrite').objectStore('chats');
+    await new Promise<void>((resolve) => {
+      const asked = store.getAll();
+      asked.onsuccess = () => {
+        for (const row of asked.result as Record<string, unknown>[]) {
+          store.put({ ...row, [name]: 'Pacific/Apia' });
+        }
+        store.transaction.oncomplete = () => {
+          resolve();
+        };
+      };
+    });
+    database.close();
+  }, field);
+
+for (const [field, why] of [
+  ['login', 'another login read'],
+  ['timeZone', 'read in another time zone'],
+] as const) {
+  test(`messages ${why} are not counted in`, async ({ page }) => {
+    await toPicker(page);
+    await countDana(page);
+    const pages = await count(page, 'history');
+    await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+    await spoil(page, field);
+    await button(page, 'Pick another chat').click();
+    await countDana(page);
+    expect(await count(page, 'history')).toBe(pages * 2);
+  });
+}
+
+test('a chat that deletes its own messages is not kept', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { __temporary: true });
+  });
+  await toPicker(page);
+  await countDana(page);
+  const usual = page.getByText('so you will not have to read this chat again', { exact: false });
+  await expect(usual).toBeVisible();
+  await expect(page.getByText('The messages read are kept too', { exact: false })).toHaveCount(0);
+  expect((await storedMessages(page)) ?? []).toEqual([]);
+});
+
+test('a chat that starts deleting its messages loses its copy', async ({ page }) => {
+  await toPicker(page);
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  await page.evaluate(() => {
+    Object.assign(window, { __temporary: true });
+  });
+  await button(page, 'Pick another chat').click();
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(0);
+});
+
+test('the kept messages go with the login', async ({ page }) => {
+  await toPicker(page);
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  await button(page, 'Log out').click();
+  await expect.poll(() => storedMessages(page)).toBeNull();
+});
+
+test('a saved recap from before a figure existed is counted again from kept messages', async ({
+  page,
+}) => {
+  await toPicker(page);
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  const questions = () =>
+    page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? 'null') as {
+        recaps: { stats: { questions?: unknown } }[];
+      } | null;
+      return kept?.recaps[0]?.stats.questions ?? null;
+    });
+  const before = await questions();
+  expect(before).not.toBeNull();
+  await page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
+      recaps: { stats: Record<string, unknown> }[];
+    };
+    delete kept.recaps[0]?.stats['questions'];
+    localStorage.setItem('bestie-recap', JSON.stringify(kept));
+  });
+  await page.reload();
+  await expect(button(page, /My recaps/)).toBeVisible();
+  expect(await questions()).toEqual(before);
+});
+
+test('deleting a saved recap deletes its messages', async ({ page }) => {
+  await toPicker(page);
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  await page.goto('/');
+  await button(page, /My recaps/).click();
+  await button(page, /^Delete/).click();
+  await expect.poll(async () => (await storedMessages(page))?.length ?? 0).toBe(0);
+});
+
 test('going to the phone form while the QR step is still loading leaves it usable', async ({
   page,
 }) => {

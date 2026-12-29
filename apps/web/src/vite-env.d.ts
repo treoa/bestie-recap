@@ -6,4 +6,5 @@ interface ImportMetaEnv {
   // Read with a dot, never ['...']: that would compile every VITE_ value into the bundle.
   readonly VITE_SHARE_NUMBERS?: string;
   readonly VITE_STATS_ORIGIN?: string;
+  readonly VITE_KEEP_MESSAGES?: string;
 }

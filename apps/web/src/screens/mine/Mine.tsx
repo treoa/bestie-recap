@@ -6,6 +6,13 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { storyPages } from '../../cards/pages.ts';
 import type { Recap } from '../../demo.ts';
 import type { Dictionary } from '../../i18n/dictionary.ts';
+import {
+  forgetAllMessages,
+  forgetMessages,
+  keepsMessages,
+  recall,
+  remember,
+} from '../../messages.ts';
 import { keep } from '../../saved.ts';
 import { sendNumbers, sharing } from '../../share/numbers.ts';
 import {
@@ -17,7 +24,7 @@ import {
 import { forgetLogin, keptLogin } from '../../telegram/kept-login.ts';
 import { loadGateway } from '../../telegram/load.ts';
 import { loadAlone } from '../../telegram/one-tab.ts';
-import { readYear, type Progress } from '../../telegram/read-year.ts';
+import { readYear, type Kept, type Progress } from '../../telegram/read-year.ts';
 import { endKept, Session, type Farewell } from '../../telegram/session.ts';
 import { Notices } from '../Notices.tsx';
 import { CodeStep } from './CodeStep.tsx';
@@ -116,6 +123,8 @@ export default function Mine({
 
   const stop = useCallback(
     async (reason: StopReason) => {
+      // The login was ended from elsewhere: what was read with it goes too.
+      if (reason === 'sessionLost') void forgetAllMessages();
       setProblem(null);
       setStep({ at: 'leaving' });
       const farewell = await leave(true);
@@ -367,27 +376,35 @@ export default function Mine({
     const still = sameTurn();
     const abort = new AbortController();
     reading.current = abort;
+    const gone = () => !still() || abort.signal.aborted;
     setProblem(null);
     setStep({ at: 'reading', friend, progress: { read: 0, month: 12, pausedUntil: 0 } });
     try {
       const gateway = await current().gateway();
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      // The login doing the reading, so that what it read is kept as its own.
+      const login = keptLogin()?.key;
+      const known = await recall(friend.id, YEAR, timeZone);
+      const read: Kept = { messages: [], temporary: false };
       const stats = await readYear(
         gateway,
         friend.id,
         {
           period: { from: `${YEAR}-01-01`, to: `${YEAR + 1}-01-01` },
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          timeZone,
         },
         (progress) => {
-          if (!still() || abort.signal.aborted) return;
+          if (gone()) return;
           // A page is a sign of life. A pause longer than the limit still ends a login that
           // is not kept.
           active.current = Date.now();
           setStep({ at: 'reading', friend, progress });
         },
         abort.signal,
+        known,
+        keepsMessages ? read : undefined,
       );
-      if (!still() || abort.signal.aborted) return;
+      if (gone()) return;
       if (stats.total === 0) {
         setStep({ at: 'picker' });
         setProblem({ failure: 'unknown', code: '', until: 0, emptyChat: friend.name });
@@ -404,9 +421,25 @@ export default function Mine({
       // Once for each fresh count, never for a saved recap opened again.
       if (sharing) sendNumbers(sharedNumbers(stats));
       const saved = keep(recap);
-      setStep({ at: 'done', recap: { ...recap, kept: saved }, name: friend.name, saved });
+      // With a kept login and for a saved recap only, and never a chat that deletes itself:
+      // Telegram forbids keeping what is meant to disappear.
+      let messagesKept = false;
+      if (saved && current().kept && login !== undefined && !read.temporary) {
+        const first = stats.firstMessage?.timestamp ?? null;
+        const chat = { friend: friend.id, year: YEAR, name: recap.friend, first, timeZone };
+        messagesKept = await remember(chat, login, read.messages);
+      }
+      // An older copy must not outlast a reading that was not kept in its place.
+      if (!messagesKept) await forgetMessages((chat) => chat.friend === friend.id);
+      if (gone()) return;
+      setStep({
+        at: 'done',
+        recap: { ...recap, kept: saved, messagesKept },
+        name: friend.name,
+        saved,
+      });
     } catch (error) {
-      if (!still() || abort.signal.aborted) return;
+      if (gone()) return;
       setStep({ at: 'picker' });
       await fail(error);
     }
@@ -432,6 +465,7 @@ export default function Mine({
   const logOut = () => {
     const stored = keptLogin();
     forgetLogin();
+    void forgetAllMessages();
     // Another tab may have logged in since this one did: that login is ended too.
     if (stored && !session.current?.holds(stored.key)) {
       onLogout(endKept(loadGateway, stored.key));
@@ -653,7 +687,7 @@ export default function Mine({
               step.name,
             )}
           </p>
-          <Notices t={t} saved={step.saved} />
+          <Notices t={t} saved={step.saved} messages={step.recap.messagesKept === true} />
           <p className="hint" role="status">
             {kept ? t.mine.done.kept : t.mine.done.stillIn}
           </p>

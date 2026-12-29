@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildDemoRecap } from '../src/demo.ts';
+import type * as Store from '../src/saved.ts';
 import {
   forget,
   forgetAll,
@@ -23,6 +24,139 @@ beforeEach(() => {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => void stored.set(key, value),
     removeItem: (key: string) => void stored.delete(key),
+  });
+});
+
+describe('a recap saved by an earlier build', () => {
+  const KEY = 'bestie-recap';
+  const ASIDE = 'bestie-recap-old';
+  // Only a build that keeps messages has something to count it from again.
+  let kept: typeof Store;
+
+  beforeEach(async () => {
+    vi.stubEnv('VITE_KEEP_MESSAGES', '1');
+    vi.resetModules();
+    kept = await import('../src/saved.ts');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** The stored text as a build with one figure fewer would have left it. */
+  const age = () => {
+    kept.keep(chat('Dana'), 5);
+    const text = JSON.parse(stored.get(KEY) ?? '') as {
+      recaps: { stats: Record<string, unknown> }[];
+    };
+    delete text.recaps[0]?.stats['questions'];
+    stored.set(KEY, JSON.stringify(text));
+  };
+  const counted = () => Promise.resolve(demo.stats);
+
+  it('is counted again from its messages', async () => {
+    age();
+    const count = vi.fn(counted);
+    // Listed first, as the first paint does.
+    expect(kept.listSaved()).toEqual([]);
+    expect(await kept.recountSaved(count)).toBe(true);
+    expect(count).toHaveBeenCalledWith('Dana', demo.stats.firstMessage?.timestamp ?? null);
+    expect(kept.listSaved()).toMatchObject([{ friend: 'Dana', savedAt: 5, stats: demo.stats }]);
+    expect(stored.has(ASIDE)).toBe(false);
+  });
+
+  it('goes when there are no messages to count it from', async () => {
+    age();
+    expect(await kept.recountSaved(() => Promise.resolve('none'))).toBe(false);
+    expect(kept.listSaved()).toEqual([]);
+    expect(stored.has(ASIDE)).toBe(false);
+  });
+
+  it('waits for the next visit when the messages could not be read', async () => {
+    age();
+    expect(await kept.recountSaved(() => Promise.resolve('failed'))).toBe(false);
+    expect(await kept.recountSaved(counted)).toBe(true);
+    expect(kept.listSaved()).toHaveLength(1);
+  });
+
+  it('stays deleted when everything is deleted while it is counted', async () => {
+    age();
+    await kept.recountSaved(() => {
+      kept.forgetAll();
+      return counted();
+    });
+    expect(kept.listSaved()).toEqual([]);
+    expect(stored.size).toBe(0);
+  });
+
+  it('gives way to a newer count of the same chat', async () => {
+    age();
+    await kept.recountSaved(() => {
+      kept.keep(chat('Dana'), 9);
+      return counted();
+    });
+    expect(kept.listSaved()).toMatchObject([{ savedAt: 9 }]);
+    expect(stored.has(ASIDE)).toBe(false);
+  });
+
+  it('does not come back once the chat was counted again, or deleted', async () => {
+    age();
+    await kept.recountSaved(() => Promise.resolve('failed'));
+    kept.keep(chat('Dana'), 9);
+    const [fresh] = kept.listSaved();
+    if (fresh) kept.forget(fresh);
+    expect(await kept.recountSaved(counted)).toBe(false);
+    expect(kept.listSaved()).toEqual([]);
+    expect(stored.size).toBe(0);
+  });
+
+  it('keeps the messages it waits for, and leaves a newer build’s alone', async () => {
+    const forgetMessages = vi.fn(() => Promise.resolve());
+    vi.resetModules();
+    vi.doMock('../src/messages.ts', () => ({
+      keepsMessages: true,
+      forgetMessages,
+      forgetAllMessages: () => Promise.resolve(),
+    }));
+    kept = await import('../src/saved.ts');
+    age();
+    await kept.recountSaved(() => Promise.resolve('failed'));
+    const [gone] = forgetMessages.mock.lastCall as unknown as [(chat: unknown) => boolean];
+    const first = demo.stats.firstMessage?.timestamp ?? null;
+    expect(gone({ name: 'Dana', first })).toBe(false);
+    expect(gone({ name: 'Timur', first })).toBe(true);
+
+    forgetMessages.mockClear();
+    stored.set(KEY, JSON.stringify({ version: 999, recaps: [{ other: true }] }));
+    await kept.recountSaved(counted);
+    expect(forgetMessages).not.toHaveBeenCalled();
+    vi.doUnmock('../src/messages.ts');
+  });
+
+  it('survives a spoiled entry beside it', async () => {
+    age();
+    const text = JSON.parse(stored.get(KEY) ?? '') as { recaps: unknown[] };
+    text.recaps.unshift(null, 'nonsense');
+    stored.set(KEY, JSON.stringify(text));
+    expect(await kept.recountSaved(counted)).toBe(true);
+    expect(kept.listSaved()).toHaveLength(1);
+  });
+
+  it('leaves a current recap, and a newer build’s, as they are', async () => {
+    const count = vi.fn(counted);
+    kept.keep(chat('Dana'));
+    await kept.recountSaved(count);
+    stored.set(KEY, JSON.stringify({ version: 999, recaps: [{ other: true }] }));
+    await kept.recountSaved(count);
+    expect(count).not.toHaveBeenCalled();
+    expect(stored.get(KEY)).toContain('999');
+  });
+});
+
+describe('a build that keeps no messages', () => {
+  it('drops a recap it cannot show, and sets nothing aside', () => {
+    stored.set('bestie-recap', JSON.stringify({ version: 1, recaps: [{ friend: 'Dana' }] }));
+    expect(listSaved()).toEqual([]);
+    expect(stored.size).toBe(0);
   });
 });
 

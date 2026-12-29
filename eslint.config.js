@@ -62,6 +62,13 @@ export default defineConfig(
     },
   },
   {
+    // The messages read, where a build keeps them.
+    files: ['apps/web/src/messages.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...noNetwork, ...noStorage.filter((name) => name !== 'indexedDB')],
+    },
+  },
+  {
     // The server side keeps no logs.
     files: ['apps/web/worker/**'],
     rules: { 'no-console': 'error' },

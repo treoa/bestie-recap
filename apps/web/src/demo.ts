@@ -11,6 +11,8 @@ export interface Recap {
   demo: boolean;
   /** False when the browser would not save it. */
   kept?: boolean;
+  /** The messages it was counted from are on the device. */
+  messagesKept?: boolean;
 }
 
 /** The demo goes through the same core code as a real chat will. */

@@ -171,7 +171,9 @@ export function connect(): Gateway {
           }, 2000);
         });
       }
-      return Promise.resolve(page(from));
+      // Tests make a chat one that deletes its own messages.
+      const { __temporary: temporary } = window as { __temporary?: boolean };
+      return Promise.resolve(temporary ? { ...page(from), temporary } : page(from));
     },
     onPause: (during, listener) => {
       pauses[during] = listener;

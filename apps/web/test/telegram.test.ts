@@ -2,6 +2,7 @@
 // are checked at the request level, with the library's own parsing in between.
 /* eslint-disable @typescript-eslint/require-await -- stand-ins for requests are async */
 
+import type { Message } from '@bestie/core';
 import { MemoryStorage, tl, type BaseTelegramClient } from '@mtcute/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,7 +18,7 @@ import {
   middlewares,
   toMessage,
 } from '../src/telegram/mtcute.ts';
-import { readYear, type Progress } from '../src/telegram/read-year.ts';
+import { readYear, type Kept, type Progress } from '../src/telegram/read-year.ts';
 import { Session } from '../src/telegram/session.ts';
 
 afterEach(() => {
@@ -809,6 +810,23 @@ describe('what is kept of a message', () => {
       },
     });
 
+  it('does not read the caption of media that is viewed once', () => {
+    const raw = { _: 'message', media: { _: 'messageMediaPhoto', ttlSeconds: 10 } };
+    expect(toMessage(message({ media: { type: 'photo' }, raw }))).toEqual({
+      ...base,
+      kind: 'photo',
+    });
+  });
+
+  it('reads the caption of media whose timer field is there but unset', () => {
+    const raw = { _: 'message', media: { _: 'messageMediaPhoto', ttlSeconds: undefined } };
+    expect(toMessage(message({ media: { type: 'photo' }, raw }))).toEqual({
+      ...base,
+      kind: 'photo',
+      text: 'hello',
+    });
+  });
+
   it('drops other service messages, without asking the library to describe them', () => {
     const raw = { _: 'messageService', action: { _: 'messageActionGiftCode' } };
     expect(toMessage(unreadable({ isService: true, raw }, 'action'))).toBeNull();
@@ -870,6 +888,70 @@ describe('reading the year', () => {
       [2, 9],
       [3, 1],
     ]);
+  });
+
+  it('with what was read before, asks only for what is newer and counts the same', async () => {
+    const read = async (
+      given: HistoryPage[],
+      known: Message[] = [],
+    ): Promise<{ stats: unknown; kept: Message[]; asked: number }> => {
+      let asked = 0;
+      const kept: Kept = { messages: [], temporary: false };
+      const history = () => Promise.resolve(given[asked++] ?? { messages: [], next: null });
+      const stats = await readYear(
+        gatewayWith({ history }),
+        1,
+        options,
+        () => {},
+        new AbortController().signal,
+        known,
+        kept,
+      );
+      expect(kept.temporary).toBe(false);
+      return { stats, kept: kept.messages, asked };
+    };
+    const before = await read(pages);
+    expect(before.kept.map(({ id }) => id)).toEqual([5, 4, 3, 2]);
+
+    const newer = {
+      messages: [
+        textAt(7, '2026-10-02T12:00Z'),
+        textAt(6, '2026-10-01T12:00Z'),
+        textAt(5, '2026-09-02T12:00Z'),
+      ],
+      next: { id: 5, date: 0 },
+    };
+    const again = await read([newer, ...pages], before.kept);
+    expect(again.asked).toBe(1);
+    expect(again.kept.map(({ id }) => id)).toEqual([7, 6, 5, 4, 3, 2]);
+    const whole = await read([newer, ...pages]);
+    expect(whole.asked).toBeGreaterThan(1);
+    expect(again.stats).toEqual(whole.stats);
+  });
+
+  it('says when a message it read is set to delete itself', async () => {
+    const kept: Kept = { messages: [], temporary: false };
+    let asked = 0;
+    const history = () =>
+      Promise.resolve(
+        asked++ === 0
+          ? {
+              messages: [textAt(2, '2026-03-02T12:00Z')],
+              next: { id: 2, date: 0 },
+              temporary: true,
+            }
+          : { messages: [textAt(1, '2026-03-01T12:00Z')], next: null },
+      );
+    await readYear(
+      gatewayWith({ history }),
+      1,
+      options,
+      () => {},
+      new AbortController().signal,
+      [],
+      kept,
+    );
+    expect(kept.temporary).toBe(true);
   });
 
   it('cancels at once, even while a page is on its way', async () => {

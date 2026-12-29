@@ -272,8 +272,11 @@ export function toMessage(message: Readable): Message | null {
     sender: message.isOutgoing ? ('me' as const) : ('friend' as const),
   };
   if (call) return { ...base, kind: 'call' };
-  // A forwarded message counts, but its words are somebody else's.
-  const text = message.forward ? '' : message.text;
+  // A forwarded message counts, but its words are somebody else's. A caption on media that
+  // is viewed once is meant to disappear with it, so it is not read either.
+  const media = message.raw._ === 'message' ? message.raw.media : undefined;
+  const once = media !== undefined && 'ttlSeconds' in media && typeof media.ttlSeconds === 'number';
+  const text = message.forward || once ? '' : message.text;
   return { ...base, ...mediaKind(message), ...(text ? { text } : {}) };
 }
 
@@ -709,6 +712,7 @@ export function createGateway(
         return {
           messages: page.flatMap((message) => toMessage(message) ?? []),
           next: page.next ?? null,
+          ...(page.some((message) => message.ttlPeriod !== null) ? { temporary: true } : {}),
         };
       } catch (error) {
         throw toGatewayError(error);
