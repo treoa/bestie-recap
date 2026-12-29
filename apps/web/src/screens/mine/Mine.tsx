@@ -18,7 +18,7 @@ import { forgetLogin, keptLogin } from '../../telegram/kept-login.ts';
 import { loadGateway } from '../../telegram/load.ts';
 import { loadAlone } from '../../telegram/one-tab.ts';
 import { readYear, type Progress } from '../../telegram/read-year.ts';
-import { Session, type Farewell } from '../../telegram/session.ts';
+import { endKept, Session, type Farewell } from '../../telegram/session.ts';
 import { Notices } from '../Notices.tsx';
 import { CodeStep } from './CodeStep.tsx';
 import { Frame, Trouble, type Problem } from './parts.tsx';
@@ -263,6 +263,17 @@ export default function Mine({
 
   const sendCode = (phone: string) =>
     act(async (still) => {
+      // Our turn first. Another tab may have logged in since this step was shown, and then
+      // its login is taken up: no second code, and nothing written over it.
+      await current().gateway();
+      if (!still()) return;
+      const kept = keptLogin();
+      if (kept) {
+        setStep({ at: 'resuming', name: kept.name });
+        await current().resume(kept.key);
+        if (still()) void list();
+        return;
+      }
       const result = await current().sendCode(phone);
       if (!still()) return;
       if (result === 'signed-in') void list();
@@ -307,8 +318,8 @@ export default function Mine({
         },
         (progress) => {
           if (!still() || abort.signal.aborted) return;
-          // A page is a sign of life. A pause longer than the limit still ends the login,
-          // as the first screen says it will.
+          // A page is a sign of life. A pause longer than the limit still ends a login that
+          // is not kept.
           active.current = Date.now();
           setStep({ at: 'reading', friend, progress });
         },
@@ -327,6 +338,7 @@ export default function Mine({
         cards: storyPages(stats),
         demo: false,
       };
+      current().used();
       // Once for each fresh count, never for a saved recap opened again.
       if (sharing) sendNumbers(sharedNumbers(stats));
       const saved = keep(recap);
@@ -356,7 +368,12 @@ export default function Mine({
   };
 
   const logOut = () => {
+    const stored = keptLogin();
     forgetLogin();
+    // Another tab may have logged in since this one did: that login is ended too.
+    if (stored && !session.current?.holds(stored.key)) {
+      onLogout(endKept(loadGateway, stored.key));
+    }
     void cancel();
   };
 

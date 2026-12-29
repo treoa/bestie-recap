@@ -48,6 +48,17 @@ export class Session {
     return this.#held !== null && keptLogin()?.key === this.#held;
   }
 
+  /** Whether ending this session ends the login with this key. */
+  holds(key: string): boolean {
+    return this.#held === key;
+  }
+
+  /** Marks the kept login as used now, so that the week runs from the last use. */
+  used(): void {
+    const kept = keptLogin();
+    if (kept && kept.key === this.#held) keepLogin(kept.key, kept.name);
+  }
+
   /** Whether there is a login to end at Telegram, finished or not. */
   get open(): boolean {
     return this.#state !== 'no' || this.#held !== null;

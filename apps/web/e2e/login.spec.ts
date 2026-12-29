@@ -394,6 +394,73 @@ test('the start screen follows a log out made in another tab', async ({ page, co
   await other.close();
 });
 
+test('a tab left on the phone step takes up a login made since, and asks for no code', async ({
+  page,
+  context,
+}) => {
+  const waiting = await context.newPage();
+  await waiting.goto('/');
+  await button(waiting, 'Make my recap').click();
+  await expect(waiting.getByLabel('Phone number')).toBeVisible();
+  await toPicker(page);
+  await button(page, 'Back to start').click();
+
+  await waiting.getByLabel('Phone number').fill('+7 700 000 0001');
+  await button(waiting, 'Send code').click();
+  await expect(heading(waiting)).toHaveText('Who is your bestie?');
+  expect(await count(waiting, 'sendCode')).toBe(0);
+  await waiting.close();
+});
+
+test('Log out ends the login made since by another tab, and its own', async ({ page, context }) => {
+  await toPicker(page);
+  const waiting = await context.newPage();
+  await waiting.goto('/');
+  await button(waiting, 'Make my recap').click();
+  await expect(alert(waiting)).toContainText('open in another tab');
+
+  // The first tab logs out, logs in as someone else and leaves.
+  await button(page, 'Log out').click();
+  await button(page, 'Make my recap').click();
+  await page.getByLabel('Phone number').fill('+7 700 000 0000');
+  await button(page, 'Send code').click();
+  await enterCode(page);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await button(page, 'Back to start').click();
+
+  await button(waiting, 'Log out').click();
+  await expect(button(waiting, 'Make my recap')).toBeVisible();
+  await expect.poll(() => count(waiting, 'logOut')).toBe(2);
+  expect(await keptLogin(waiting)).toBeNull();
+  await waiting.close();
+});
+
+test('going back and in again while the library still loads is not another tab', async ({
+  page,
+}) => {
+  await toPicker(page);
+  // Slower than the patience kept for another tab.
+  await page.route('**/assets/fake-*.js', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    await route.continue();
+  });
+  await page.reload();
+  await button(page, 'Make my recap').click();
+  await button(page, 'Back to start').click();
+  await button(page, 'Make my recap').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?', { timeout: 15_000 });
+  await expect(alert(page)).toHaveCount(0);
+});
+
+test('a browser that refuses locks can still log in', async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.set(LockManager.prototype, 'request', () =>
+      Promise.reject(new DOMException('blocked', 'SecurityError')),
+    );
+  });
+  await toPicker(page);
+});
+
 test('a login left unused for a week is ended on the next visit', async ({ page }) => {
   await toPicker(page);
   await alterLogin(page, { usedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });

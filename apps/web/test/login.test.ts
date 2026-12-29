@@ -224,6 +224,20 @@ describe('a kept login', () => {
     expect(session.unsettled).toBe(true);
   });
 
+  it('is marked as used by a count, only while it is still the one kept', async () => {
+    const { connect } = fake();
+    const session = new Session(connect);
+    await session.resume('KEY');
+    vi.useFakeTimers({ now: Date.now() + UNUSED_MS * 3 });
+    session.used();
+    expect(keptLogin()?.usedAt).toBe(Date.now());
+    keepLogin('NEWER', 'Aida');
+    const newer = keptLogin();
+    vi.advanceTimersByTime(1000);
+    session.used();
+    expect(keptLogin()).toEqual(newer);
+  });
+
   it('leaves a newer login alone when an old one is forgotten', () => {
     forgetLogin('OLDER');
     expect(keptLogin()?.key).toBe('KEY');

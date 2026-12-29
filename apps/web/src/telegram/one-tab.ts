@@ -9,8 +9,34 @@ const LOCK = 'bestie-recap-login';
 /** Long enough for a connection this tab has just let go of to finish closing. */
 const WAIT_MS = 2000;
 
-/** The means to let go of the lock, or null when another tab keeps holding it. */
-function hold(): Promise<(() => void) | null> {
+/** Settles once this tab has let go of everything it asked for so far. */
+let free: Promise<void> = Promise.resolve();
+
+/**
+ * The means to let go, or null when another tab keeps holding the lock. This tab's own
+ * earlier connection, which may still be loading or closing, is waited out first: only
+ * another tab is what the short patience is for.
+ */
+async function hold(): Promise<(() => void) | null> {
+  const before = free;
+  let done = () => {};
+  free = new Promise((resolve) => {
+    done = resolve;
+  });
+  await before;
+  const release = await ask();
+  if (!release) {
+    done();
+    return null;
+  }
+  return () => {
+    release();
+    done();
+  };
+}
+
+/** The browser's lock, which only another tab can be holding by now. */
+function ask(): Promise<(() => void) | null> {
   // Safari before 15.4 has no locks, and there every tab goes ahead.
   if (!('locks' in navigator)) return Promise.resolve(() => {});
   const patience = new AbortController();
@@ -27,7 +53,10 @@ function hold(): Promise<(() => void) | null> {
         });
       })
       .catch(() => {
-        resolve(null);
+        clearTimeout(timer);
+        // Only our own giving up means another tab. A browser may refuse locks outright, as
+        // with site data blocked, and then we go on without one.
+        resolve(patience.signal.aborted ? null : () => {});
       });
   });
 }
