@@ -1,20 +1,27 @@
 /**
- * Editorial poster: off-white paper, a thick orange frame and four poster grounds.
+ * A printed magazine: paper, black, one orange, grain over everything.
  * Contrast is checked in apps/web/test.
  */
-export const PAPER = '#f4f0e8';
+export const PAPER = '#f5f5f5';
+export const ORANGE = '#f05c0f';
 export const BLACK = '#141210';
-export const ORANGE = '#f55b0a';
-export const YELLOW = '#ffd23f';
-export const WHITE = '#ffffff';
+export const WHITE = '#f6f5f3';
+/** Small print on the paper around the poster. */
+export const GREY = '#4a453f';
 
 export interface Theme {
-  /** Vertical gradient of the poster, top then bottom. */
-  bg: [string, string];
+  name: 'paper' | 'orange' | 'black';
+  /** The poster's ground. */
+  field: string;
+  /** The frame around the poster. */
+  edge: string;
+  /** The page title, and its first letter. Set large only. */
+  title: string;
+  first: string;
   ink: string;
   /** Secondary text. */
   soft: string;
-  /** Highlights. Meets 3:1 only, so never for text smaller than LARGE_TEXT. */
+  /** Highlights. Where it has less than 4.5:1 it is for LARGE_TEXT and up only. */
   accent: string;
   /** Chart colours, the same person in both on every card of one theme. */
   me: string;
@@ -36,51 +43,52 @@ export const LARGE_TEXT = 56;
 
 export const themes = {
   paper: {
-    bg: ['#f8f5ef', PAPER],
+    name: 'paper',
+    field: PAPER,
+    edge: ORANGE,
+    title: BLACK,
+    first: ORANGE,
     ink: BLACK,
-    soft: '#3d3833',
-    accent: '#dd4c08',
-    me: '#dd4c08',
+    soft: GREY,
+    accent: ORANGE,
+    me: ORANGE,
     friend: BLACK,
-    onMe: WHITE,
+    onMe: BLACK,
     onFriend: WHITE,
     muted: '#857e74',
     line: BLACK,
   },
   orange: {
-    bg: ['#f9610d', '#ee5504'],
+    name: 'orange',
+    field: ORANGE,
+    edge: BLACK,
+    // Pure white, a shade apart from the paper white used on black: it has only 3:1 here.
+    title: '#ffffff',
+    first: BLACK,
     ink: BLACK,
-    soft: '#2b1405',
-    accent: WHITE,
+    soft: '#1f0f06',
+    accent: '#ffffff',
     me: BLACK,
-    friend: WHITE,
-    onMe: WHITE,
+    friend: '#ffffff',
+    onMe: '#ffffff',
     onFriend: BLACK,
     muted: '#5a1f00',
     line: BLACK,
   },
   black: {
-    bg: ['#100e0c', '#1c1916'],
-    ink: PAPER,
+    name: 'black',
+    field: BLACK,
+    edge: ORANGE,
+    title: WHITE,
+    first: ORANGE,
+    ink: WHITE,
     soft: '#cfc8bc',
-    accent: '#ff6a13',
-    me: '#ff6a13',
-    friend: PAPER,
+    accent: ORANGE,
+    me: ORANGE,
+    friend: WHITE,
     onMe: BLACK,
     onFriend: BLACK,
     muted: '#7a736a',
     line: '#6a635a',
-  },
-  sky: {
-    bg: ['#0f62b8', '#1a70c2'],
-    ink: WHITE,
-    soft: '#eaf5ff',
-    accent: YELLOW,
-    me: YELLOW,
-    friend: '#0b0b0b',
-    onMe: BLACK,
-    onFriend: WHITE,
-    muted: '#bcd9f5',
-    line: WHITE,
   },
 } satisfies Record<string, Theme>;

@@ -5,12 +5,14 @@ import type { Dictionary } from '../i18n/dictionary.ts';
 export function NameDialog({
   t,
   friend,
+  demo,
   choice,
   onChange,
   onClose,
 }: {
   t: Dictionary;
   friend: string;
+  demo: boolean;
   choice: NameChoice;
   onChange: (choice: NameChoice) => void;
   onClose: () => void;
@@ -41,7 +43,7 @@ export function NameDialog({
 
   return (
     <dialog ref={ref} className="sheet" aria-labelledby="name-title" onClose={onClose}>
-      <span className="badge">{t.story.demoBadge}</span>
+      {demo && <span className="badge">{t.story.demoBadge}</span>}
       <h2 id="name-title">{t.nameDialog.title}</h2>
       {option('real', t.nameDialog.real(friend))}
       {option('nickname', t.nameDialog.nickname)}

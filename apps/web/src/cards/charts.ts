@@ -1,12 +1,13 @@
-// Cards that compare: months, daily rhythm, who starts, who answers faster.
+// Pages that compare: day by day, months, daily rhythm, who starts, who answers faster.
 
 import { formatters } from '../i18n/format.ts';
-import { arrow, burst, halftone, sparkle } from './art.ts';
+import { box } from './art.ts';
 import type { CardContext } from './context.ts';
-import { frame, heroName, line, sideWord, title } from './frame.ts';
+import { frame, head, heroName, line, yearOf } from './frame.ts';
+import { HEAT, heatScale, isoDate, weekdayOf } from './heat.ts';
 import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, WIDTH, column, round, text } from './svg.ts';
-import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes, type Theme } from './theme.ts';
+import { BLACK, ORANGE, WHITE, themes, type Theme } from './theme.ts';
 
 /** Index of the largest value; the earliest wins a tie, like core's busiest day. */
 const peakOf = (values: number[]) => values.indexOf(Math.max(...values));
@@ -43,6 +44,90 @@ function columns(theme: Theme, chart: Columns): string {
 const slotCentre = (index: number, count: number) =>
   round(MARGIN + (CONTENT_WIDTH / count) * (index + 0.5));
 
+function daysModel(ctx: CardContext) {
+  const f = formatters(ctx.t);
+  const day = need(ctx.stats.busiestDay, 'a busiest day');
+  const active = ctx.stats.activeDays.length;
+  return {
+    active,
+    activeLabel: f.number(active),
+    date: f.dayMonth(day.date),
+    count: f.number(day.count),
+    messages: `${f.number(day.count)} ${ctx.t.card.totals.unit(day.count)}`,
+  };
+}
+
+/** Where the year grid sits: three rows of four months, a week to a column. */
+const GRID = { left: 140, top: 566, pitch: 41, cell: 35, block: 344 };
+
+/** A run shorter than the streak card asks for is not called a streak here either. */
+function streakToRing(ctx: CardContext) {
+  const { longestStreak } = ctx.stats;
+  return longestStreak && longestStreak.days >= 3 ? longestStreak : null;
+}
+
+/** As on a code host's contribution graph, with the streak ringed in white. */
+function yearGrid(ctx: CardContext, theme: Theme): string {
+  const f = formatters(ctx.t);
+  const { activeDays } = ctx.stats;
+  const heat = heatScale(activeDays);
+  const year = Number(yearOf(ctx));
+  const streak = streakToRing(ctx);
+  const ringed = (date: string) =>
+    streak !== null && date >= streak.from && date <= streak.to;
+  let out = '';
+  for (let block = 0; block < 3; block++) {
+    const top = GRID.top + block * GRID.block;
+    const start = Date.UTC(year, block * 4, 1);
+    const end = Date.UTC(year, block * 4 + 4, 1);
+    const offset = weekdayOf(isoDate(start));
+    for (let ms = start; ms < end; ms += 86_400_000) {
+      const date = isoDate(ms);
+      const slot = (ms - start) / 86_400_000 + offset;
+      const x = GRID.left + Math.floor(slot / 7) * GRID.pitch;
+      const y = top + (slot % 7) * GRID.pitch;
+      const ring = ringed(date) ? ` stroke="${WHITE}" stroke-width="3"` : '';
+      out += `<rect x="${x}" y="${y}" width="${GRID.cell}" height="${GRID.cell}" rx="6" fill="${heat(date)}"${ring}/>`;
+      if (date.endsWith('-01')) {
+        const name = f.monthName(Number(date.slice(5, 7)) - 1).slice(0, 3);
+        out += text(x, top - 16, name.toLowerCase(), { size: 40, weight: 400, fill: theme.soft });
+      }
+    }
+  }
+  return out;
+}
+
+export const days: Card = {
+  svg: (ctx) => {
+    const theme = themes.black;
+    const m = daysModel(ctx);
+    const t = ctx.t.card.days;
+    const small = (x: number, value: string) =>
+      text(x, 1614, value, { size: 40, weight: 400, fill: theme.ink, maxWidth: 220 });
+    return frame(
+      ctx,
+      'days',
+      theme,
+      [
+        head(theme, { title: t.title, figure: m.activeLabel, caption: t.caption(m.active) }),
+        yearGrid(ctx, theme),
+        small(MARGIN, t.quiet),
+        ...HEAT.map((fill, i) => box(246 + i * 38, 1584, 32, 32, fill, 6)),
+        small(446, t.loud),
+        streakToRing(ctx)
+          ? `<rect x="660" y="1584" width="32" height="32" rx="6" fill="none" stroke="${WHITE}" stroke-width="3"/>` +
+              small(712, t.streak)
+          : '',
+        line(1674, t.loudest(m.date.toLowerCase(), m.count), 40, theme.accent),
+      ].join(''),
+    );
+  },
+  alt: (ctx) => {
+    const m = daysModel(ctx);
+    return ctx.t.card.days.alt(m.activeLabel, m.date, m.messages);
+  },
+};
+
 function monthsModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const values = ctx.stats.byMonth;
@@ -52,40 +137,31 @@ function monthsModel(ctx: CardContext) {
 
 export const months: Card = {
   svg: (ctx) => {
-    const theme = themes.black;
+    const theme = themes.paper;
     const f = formatters(ctx.t);
     const m = monthsModel(ctx);
     const t = ctx.t.card.months;
-    const baseline = 1480;
-    const height = 600;
-    // Keep the peak's figure inside the margins when the peak is January or December.
-    const labelX = Math.min(Math.max(slotCentre(m.peak, 12), MARGIN + 90), WIDTH - MARGIN - 90);
+    const baseline = 1490;
+    const unit = ctx.t.card.totals.unit(m.values[m.peak] ?? 0);
     return frame(
       ctx,
-      theme,
       'months',
+      theme,
       [
-        sideWord(m.peakName, '#2e2823'),
-        burst(900, 500, 110, ORANGE, -85),
-        title(theme, t.kicker),
-        line(640, m.peakName, 150, theme.accent, 900),
-        line(730, t.loudest, 56, theme.ink),
-        columns(theme, { values: m.values, baseline, height, fill: 0.74, peak: m.peak }),
-        text(labelX, baseline - height - 28, m.peakValue, {
-          size: 52,
-          weight: 900,
-          anchor: 'middle',
-          fill: theme.ink,
-        }),
+        head(theme, { title: t.title }),
+        line(530, t.caption, 48, theme.soft, 400),
+        line(690, m.peakName.toLowerCase(), 170, theme.accent, 900),
+        line(770, `${m.peakValue} ${unit}`, 56, theme.ink),
+        columns(theme, { values: m.values, baseline, height: 610, fill: 0.74, peak: m.peak }),
         ...m.values.map((_, i) =>
           text(slotCentre(i, 12), baseline + 68, f.monthLetter(i), {
             size: 44,
-            weight: i === m.peak ? 900 : 700,
+            weight: i === m.peak ? 900 : 400,
             anchor: 'middle',
-            fill: i === m.peak ? theme.ink : theme.soft,
+            fill: theme.ink,
           }),
         ),
-        line(1620, t.caption, 44, theme.soft),
+        line(1640, t.axis, 40, theme.soft, 400),
       ].join(''),
     );
   },
@@ -106,18 +182,18 @@ function rhythmModel(ctx: CardContext) {
 
 export const rhythm: Card = {
   svg: (ctx) => {
-    const theme = themes.sky;
+    const theme = themes.black;
     const f = formatters(ctx.t);
     const m = rhythmModel(ctx);
     const t = ctx.t.card.rhythm;
     return frame(
       ctx,
-      theme,
       'rhythm',
+      theme,
       [
-        title(theme, t.kicker),
-        line(520, t.peakHour, 48, theme.soft),
-        line(650, m.hourLabel, 130, theme.accent, 900),
+        head(theme, { title: t.title }),
+        line(500, t.peakHour, 48, theme.soft, 400),
+        line(644, m.hourLabel, 150, theme.accent, 900),
         columns(theme, {
           values: ctx.stats.byHour,
           baseline: 950,
@@ -129,22 +205,23 @@ export const rhythm: Card = {
           // Set from the left edge of its column so "00" does not hang outside the margin.
           text(round(MARGIN + (CONTENT_WIDTH / 24) * hour), 1012, f.hour(hour), {
             size: 40,
+            weight: 400,
             fill: theme.soft,
           }),
         ),
-        line(1150, t.favouriteDay, 48, theme.soft),
-        line(1280, m.weekdayName, 120, theme.accent, 900),
+        line(1150, t.favouriteDay, 48, theme.soft, 400),
+        line(1284, m.weekdayName.toLowerCase(), 130, theme.accent, 900),
         columns(theme, {
           values: ctx.stats.byWeekday,
-          baseline: 1540,
-          height: 190,
+          baseline: 1560,
+          height: 200,
           fill: 0.62,
           peak: m.weekday,
         }),
         ...ctx.stats.byWeekday.map((_, i) =>
-          text(slotCentre(i, 7), 1606, f.weekdayShort(i), {
+          text(slotCentre(i, 7), 1630, f.weekdayShort(i), {
             size: 40,
-            weight: i === m.weekday ? 900 : 700,
+            weight: i === m.weekday ? 900 : 400,
             anchor: 'middle',
             fill: theme.ink,
             maxWidth: 112,
@@ -184,21 +261,19 @@ export const starters: Card = {
     const { startedBy } = ctx.stats.conversations;
     return frame(
       ctx,
-      theme,
       'starters',
+      theme,
       [
-        burst(180, 900, 110, WHITE, 150),
-        burst(900, 900, 110, BLACK, -60),
-        title(theme, t.kicker),
+        head(theme, { title: t.title }),
         m.leaderName === null
-          ? line(640, t.tieTitle, 120, theme.accent, 900) + line(730, t.tie, 56, theme.ink)
-          : heroName(640, m.leaderName, 130, theme.accent) + line(730, t.leads, 56, theme.ink),
-        line(1040, m.leaderPercent, 280, theme.ink, 900),
-        line(1130, t.ofAll(m.total, m.totalLabel), 52, theme.soft),
-        splitBar(ctx, theme, 1200, startedBy.me, startedBy.friend),
-        legendRow(theme, 1430, theme.me, m.me.name, m.me.value),
-        legendRow(theme, 1520, theme.friend, m.friend.name, m.friend.value),
-        line(1610, t.rule, 40, theme.soft),
+          ? line(620, t.tieTitle, 120, theme.accent, 900) + line(720, t.tie, 56, theme.ink)
+          : heroName(620, m.leaderName, 130, theme.accent) + line(720, t.leads, 56, theme.ink),
+        line(1030, m.leaderPercent, 280, theme.accent, 900),
+        line(1120, t.ofAll(m.total, m.totalLabel), 48, theme.soft, 400),
+        splitBar(ctx, theme, 1190, startedBy.me, startedBy.friend),
+        legendRow(theme, 1440, theme.me, m.me.name, m.me.value),
+        legendRow(theme, 1540, theme.friend, m.friend.name, m.friend.value),
+        line(1650, t.rule, 40, theme.soft, 400),
       ].join(''),
     );
   },
@@ -229,33 +304,30 @@ function replyModel(ctx: CardContext) {
 
 export const replyTime: Card = {
   svg: (ctx) => {
-    const theme = themes.paper;
+    const theme = themes.black;
     const m = replyModel(ctx);
     const t = ctx.t.card.replyTime;
     const panel = (y: number, name: string, time: string, winner: boolean) => {
-      const ink = winner ? PAPER : BLACK;
+      const ink = winner ? BLACK : WHITE;
       return (
-        `<rect x="${MARGIN}" y="${y}" width="${CONTENT_WIDTH}" height="290" fill="${winner ? BLACK : WHITE}" stroke="${BLACK}" stroke-width="6"/>` +
-        line(y + 90, name, 56, ink, 700, CONTENT_WIDTH - 220) +
-        line(y + 236, time, 130, winner ? ORANGE : BLACK, 900, CONTENT_WIDTH - 100) +
-        (winner ? sparkle(MARGIN + 70, y + 70, 34, YELLOW) : '')
+        `<rect x="${MARGIN}" y="${y}" width="${CONTENT_WIDTH}" height="290" fill="${winner ? ORANGE : BLACK}" stroke="${winner ? ORANGE : WHITE}" stroke-width="4"/>` +
+        line(y + 90, name, 56, ink, 400, CONTENT_WIDTH - 100) +
+        line(y + 232, time, 130, ink, 900, CONTENT_WIDTH - 100)
       );
     };
     return frame(
       ctx,
-      theme,
       'replyTime',
+      theme,
       [
-        title(theme, t.kicker),
-        arrow(870, 450, 70, ORANGE),
+        head(theme, { title: t.title }),
         m.fasterName === null
-          ? line(600, t.tieTitle, 110, theme.accent, 900) + line(690, t.tie, 56, theme.ink)
-          : heroName(600, m.fasterName, 120, theme.accent) + line(690, t.faster, 56, theme.ink),
-        panel(770, m.me.name, m.me.time, m.faster === 'me'),
-        panel(1110, m.friend.name, m.friend.time, m.faster === 'friend'),
-        line(1500, t.caption, 56, theme.ink, 900),
-        line(1570, t.footnote, 40, theme.soft),
-        halftone(610, 1590, 14, 4, 30, ORANGE),
+          ? line(600, t.tieTitle, 110, theme.ink, 900) + line(690, t.tie, 56, theme.accent)
+          : heroName(600, m.fasterName, 120, theme.ink) + line(690, t.faster, 56, theme.accent),
+        panel(760, m.me.name, m.me.time, m.faster === 'me'),
+        panel(1100, m.friend.name, m.friend.time, m.faster === 'friend'),
+        line(1520, t.caption, 56, theme.ink, 900),
+        line(1590, t.footnote, 40, theme.soft, 400),
       ].join(''),
     );
   },

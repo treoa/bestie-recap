@@ -12,7 +12,9 @@ if (!root) throw new Error('missing #root');
 if (window.top !== window.self) {
   root.textContent = en.framed;
 } else {
-  createRoot(root).render(
+  // React would otherwise log what it catches, and an error here could quote the chat.
+  const silent = () => {};
+  createRoot(root, { onCaughtError: silent, onUncaughtError: silent }).render(
     <StrictMode>
       <App />
     </StrictMode>,

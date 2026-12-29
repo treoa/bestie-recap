@@ -1,34 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { BLACK, ORANGE, PAPER, WHITE, themes } from '../src/cards/theme.ts';
+import { BLACK, GREY, ORANGE, PAPER, WHITE, themes } from '../src/cards/theme.ts';
 import { plural } from '../src/i18n/dictionary.ts';
 import { en } from '../src/i18n/en.ts';
 import { formatters } from '../src/i18n/format.ts';
-
-function luminance(hex: string): number {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
-    const channel = parseInt(hex.slice(at, at + 2), 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
+import { contrast } from './contrast.ts';
 
 describe('card colours meet WCAG AA', () => {
   it.each(Object.entries(themes))('%s', (_name, theme) => {
-    for (const background of theme.bg) {
-      expect(contrast(theme.ink, background), 'ink').toBeGreaterThanOrEqual(4.5);
-      expect(contrast(theme.soft, background), 'soft').toBeGreaterThanOrEqual(4.5);
-      // Large text only, which the card tests enforce.
-      expect(contrast(theme.accent, background), 'accent').toBeGreaterThanOrEqual(3);
-      // Bars and segments are graphics, which need 3:1.
-      expect(contrast(theme.me, background), 'me').toBeGreaterThanOrEqual(3);
-      expect(contrast(theme.friend, background), 'friend').toBeGreaterThanOrEqual(3);
-      expect(contrast(theme.muted, background), 'muted').toBeGreaterThanOrEqual(3);
-    }
+    const background = theme.field;
+    expect(contrast(theme.ink, background), 'ink').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(theme.soft, background), 'soft').toBeGreaterThanOrEqual(4.5);
+    // Large text only, which the card tests enforce wherever this is below 4.5.
+    expect(contrast(theme.accent, background), 'accent').toBeGreaterThanOrEqual(3);
+    expect(contrast(theme.title, background), 'title').toBeGreaterThanOrEqual(3);
+    // Bars and segments are graphics, which need 3:1.
+    expect(contrast(theme.me, background), 'me').toBeGreaterThanOrEqual(3);
+    expect(contrast(theme.friend, background), 'friend').toBeGreaterThanOrEqual(3);
+    expect(contrast(theme.muted, background), 'muted').toBeGreaterThanOrEqual(3);
     // Labels inside bars are set large.
     expect(contrast(theme.onMe, theme.me), 'label on me').toBeGreaterThanOrEqual(3);
     expect(contrast(theme.onFriend, theme.friend), 'label on friend').toBeGreaterThanOrEqual(3);
@@ -36,7 +24,7 @@ describe('card colours meet WCAG AA', () => {
 
   it('on the frame around the poster too', () => {
     expect(contrast(BLACK, PAPER)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast('#3d3833', PAPER)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(GREY, PAPER)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(BLACK, ORANGE), 'page tag').toBeGreaterThanOrEqual(4.5);
     expect(contrast(WHITE, BLACK), 'demo tag').toBeGreaterThanOrEqual(4.5);
   });

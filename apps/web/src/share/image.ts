@@ -16,6 +16,10 @@ export async function svgToPng(svg: string): Promise<Blob> {
     };
     image.src = svgDataUrl(svg);
   });
+  // A card holds pictures of its own, and load only promises that the file parsed.
+  // Not every engine will decode an SVG this way, and it has loaded, so a refusal is
+  // ignored.
+  await image.decode().catch(() => undefined);
 
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;

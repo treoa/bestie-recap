@@ -2,9 +2,11 @@
 // bot can draw the same pictures later.
 
 import { cover } from './cover.ts';
-import { months, replyTime, rhythm, starters } from './charts.ts';
+import { days, months, replyTime, rhythm, starters } from './charts.ts';
 import type { CardContext } from './context.ts';
 import { emojis, media, topWord, voice } from './extras.ts';
+import { quizCard, silence, stretchCard, versus, wordsCard } from './pairs.ts';
+import { habitsCard } from './habits.ts';
 import type { StoryPage } from './pages.ts';
 import type { Card } from './parts.ts';
 import { busiestDay, firstMessage, latestNight, streak, totals } from './story.ts';
@@ -13,6 +15,7 @@ const cards: Record<StoryPage, Card> = {
   cover,
   firstMessage,
   totals,
+  days,
   months,
   busiestDay,
   streak,
@@ -20,8 +23,14 @@ const cards: Record<StoryPage, Card> = {
   latestNight,
   starters,
   replyTime,
+  silence,
+  quiz: quizCard,
+  versus,
+  habits: habitsCard,
   emojis,
   topWord,
+  words: wordsCard,
+  stretch: stretchCard,
   voice,
   media,
 };

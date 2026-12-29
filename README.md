@@ -10,8 +10,13 @@ Unofficial. Uses the Telegram API. Not affiliated with Telegram.
 |---|---|
 | Statistics (`packages/core`) | done |
 | Recap Page, demo mode, cards, image export | done |
-| Login, friend picker, history fetching, logout | built, not yet tried against Telegram |
-| Deployment guide, privacy page, security review | not done |
+| Login | works against Telegram; counting and logging out tried on real accounts |
+| Friend picker, history fetching, logout | done |
+| Recap from a chat export, without login | built from Telegram Desktop's source; not yet tried with a real export |
+| Saved recaps | done |
+| Open on another device, by link | done; tried between two browser profiles, not yet two real devices |
+| Deployment | site on GitHub Pages, data on a Cloudflare Worker; guides below |
+| Privacy page, full security review | not done |
 | Companion bot | not built |
 
 ## Setup
@@ -47,26 +52,46 @@ Test the built site: the Content-Security-Policy is only there. A phone needs th
 over HTTPS, because browsers offer no encryption functions to a plain `http://` address
 other than localhost.
 
-Telegram puts accounts that log in through unofficial clients under observation and
-limits login attempts per day (see core.telegram.org/api/obtaining_api_id and
-/api/auth).
+## A recap without logging in
+
+In Telegram Desktop: open the chat, then its menu, "Export chat history", format
+"Machine-readable JSON". Choose the `result.json` it writes under "No login? Use a
+chat export from a computer", a link on the first login step. The page reads the file on the device and opens no connection to Telegram.
+
+- Only one private chat at a time; a whole-account export is refused.
+- Telegram may hold an export back for a while, and offers none when either side has
+  turned sharing off for the chat.
+- A bot cannot do this: bots are not given a chat's history, and a connected business bot
+  receives only messages sent after it is connected.
 
 ## Layout
 
 ```
 packages/core   pure statistics, no network and no DOM; sample chat for demo mode
-apps/web        Vite and React, static output
+apps/web        Vite and React, static output; worker/ is the Cloudflare Worker
 ```
 
 Card images are plain SVG built by functions in `apps/web/src/cards`, so the screen
 and the exported PNG cannot differ. The story is a cover page followed by the cards.
 
 An SVG image cannot load page fonts, so card lettering is drawn as outlines taken from
-Montserrat (SIL Open Font License, `apps/web/public/montserrat-OFL.txt`, which is
-published with the site as the licence requires). The outlines are in
-the generated file `glyphs.ts`; `apps/web/scripts/build_glyphs.py` rebuilds it. Emoji
-and scripts other than Latin and Russian or Kazakh Cyrillic use the device's own font.
-All artwork on the cards is drawn in code.
+TikTok Sans, and the Japanese characters from Dela Gothic One (both SIL Open Font
+License; `apps/web/public/tiktoksans-OFL.txt` and `dela-OFL.txt` are published with the
+site as the licence requires). The outlines are in the generated file `glyphs.ts`;
+`apps/web/scripts/build_glyphs.py` rebuilds it and the two page fonts. Emoji and scripts
+other than Latin and Russian or Kazakh Cyrillic use the device's own font.
+
+The prints on the cards are public-domain Japanese woodblocks, reprinted in black and
+orange, and the paper grain is a generated tile. Both travel inside each card, in the
+generated file `prints.ts`; `apps/web/scripts/build_art.py` rebuilds it from the sources
+in `design/mockups`. To use your own picture for one, save it there as
+`art-src/own-<name>.jpg` or `.png`, with a name from the script's `PRINTS` list, and run
+the script. Credits are in `apps/web/public/art-credits.txt`. Everything else is drawn in
+code. The grain also makes a shared image large, about 2.5 to 4 MB as a PNG.
+
+The cover gives the pair one Japanese word, and "You two" one habit each, from plain
+counts against fixed lines (`packages/core/src/traits.ts`). A habit goes only to the
+person who does that thing more than the other.
 
 ## How the numbers are defined
 
@@ -79,8 +104,20 @@ All artwork on the cards is drawn in code.
 - Latest night: of messages sent from 00:00 to 04:59, the one latest in the night.
 - Emojis: skin tones stay separate; spellings with and without the variation selector
   are merged.
-- Top word: at least 3 letters; links, mentions, numbers and English, Russian and
-  Kazakh stop words are left out; ё counts as е.
+- Words: at least 3 letters; links, mentions, numbers and English, Russian and Kazakh
+  stop words are left out; capitals are ignored and ё counts as е. The five most used are
+  listed for each, and only those said 3 times or more. Forwarded messages do not count
+  towards anyone's words.
+- Scripts written without spaces (Japanese, Chinese, Thai and the like) give no words: a
+  "word" there could be a whole sentence.
+- A word written with three or more of a letter in a row ("EMAAAA") is counted with its
+  plain spelling, chosen by which the chat itself uses, and also as "drawn out".
+  Laughter typed in letters is counted apart.
+- Own word: said at least 5 times by one and never by the other.
+- Shout: a message with 3 or more capital letters and no small ones. Question: a message
+  with a question mark. In a row: the most messages one sent before the other spoke,
+  within a conversation. Night: messages from 00:00 to 04:59.
+- Longest silence: the longest gap between two messages of the year.
 - Voice minutes cover voice messages only, not round videos or calls.
 
 A card is hidden when its data is thin. The thresholds are in
@@ -90,26 +127,112 @@ A card is hidden when its data is thin. The thresholds are in
 
 Demo mode needs none. `.env.example` lists the variables for login and the bot.
 `VITE_TG_API_ID` and `VITE_TG_API_HASH` are readable by anyone who opens the built
-site: a browser-only app cannot hide them.
+site: a browser-only app cannot hide them. `VITE_SHARE_NUMBERS=1` turns on the sending of
+rounded totals, the links to other devices and the notices about both; `pages:build` sets
+it, so leave it out of `.env.local`.
 
 ## Privacy design
 
-- No backend, analytics, third-party scripts or remote fonts.
+- No third-party scripts, analytics services or remote fonts. A copy built with
+  `pnpm --filter @bestie/web build` has no backend: nothing goes anywhere but to Telegram.
+- The public site sends two things to our Worker, and nothing else.
+- First, each newly counted recap sends rounded totals for the pair. They are counts of
+  messages, active days, streak, conversations, voice notes and their length, photos,
+  stickers, the busiest day, the longest silence, night messages, laughs, messages in
+  capitals and questions; one reply time halfway between the two typical ones; the busiest
+  hour, weekday and month; and the year. `packages/core/src/shared.ts` is the full list. No
+  messages, words, emojis, names, identifiers, dates or per-person figures. The intro and
+  the screen after the count say so; there is no way to turn it off. A row can still be
+  traced by whoever holds both the table and that pair's exact card figures, so don't call
+  the data anonymous. The Worker adds the month received, reads no address, has logging off
+  and deletes rows within 12 months; Cloudflare's database backups keep them up to 30 days
+  more. Cloudflare, as the host, sees each visitor's IP address, as any host does. Anyone
+  can post made-up rows, so read the figures as indicative.
+- Second, only when someone presses "Open on another device" and then "Make the link": the
+  finished recap (both first names, counts and dates, top emojis and words, never messages)
+  is encrypted in the browser with a new AES-GCM key and the result is kept for up to 12
+  months (database backups up to 30 days more). The key is in the link, after `#`, and is
+  never sent to the Worker, which therefore cannot read the copy. Anyone who has the link
+  can read it and delete it. The device that made the link can delete the copy while that
+  recap is still saved there; a device that opened it can delete it until the page is left.
+  A recap arriving by link is checked field by field, and saved only on a tap. The browser's
+  own history can keep the whole link, key included, so on a shared computer delete the
+  online copy. All this protects against a leaked database, not against a changed site:
+  whoever can publish the site can read anything it handles.
 - The built page carries a Content-Security-Policy that allows its own origin, the five
-  `wss://*.web.telegram.org` hosts and WebAssembly (the Telegram library's ciphers).
-- Nothing is written to cookies or browser storage, and nothing is logged.
-- Login reads only: it lists chats and reads one history. The session is kept in memory
-  and ended as soon as the counting is done, so a second friend needs a second login.
-  Cancel, browser Back and 15 idle minutes also end it. Closing the tab first can leave
-  it listed under Settings > Devices, where it can be removed.
+  `wss://*.web.telegram.org` hosts and WebAssembly (the Telegram library's ciphers). The
+  public build also allows the Worker's address.
+- Finished recaps are kept in the browser's localStorage, up to 12: both first names, the
+  counts and dates, top emojis and each one's most used and drawn-out words. Never
+  messages. Anyone using the
+  same browser can open them; "My recaps" deletes them. No cookies, and nothing is logged.
+- Login reads only: it lists chats, asks for Telegram's most-messaged ranking, reads each
+  chat you pick and, if you search, reads your contact list and sends the typed text to
+  Telegram's search. The session is kept in memory and stays open after a count, so that
+  another chat needs no second login. "Log out", going back to the start and 15 idle
+  minutes end it. A phone pauses the page while you are elsewhere, so there the idle log
+  out happens when you come back. Closing the tab first can leave it listed under Settings > Devices,
+  where it can be removed.
 - The page refuses to run inside a frame.
-- The top word stays covered until the user turns it on.
+- The words stay covered until the user presses "Show the words", and always while the
+  friend's name is hidden or replaced.
 
 ## Deployment
 
-Not written yet. One thing already known: a `<meta>` policy cannot set
-`frame-ancestors`, so the host should also send
-`Content-Security-Policy: frame-ancestors 'none'` as a header.
+Two parts: the site is static files on GitHub Pages, and a small Cloudflare Worker with a
+database takes the totals and holds the locked copies. The Worker serves no site; any
+other address on it forwards to GitHub.
+
+### The site
+
+It is served at `https://treo.is-a.dev/bestie-recap/`, from the `gh-pages` branch of the
+private repo `treoa/bestie-recap`, which holds only built files. To publish a change, from
+the root of this repo:
+
+```sh
+pnpm --filter @bestie/web pages:build      # into apps/web/dist-pages, with .env.local keys
+git clone -b gh-pages https://github.com/treoa/bestie-recap.git ../bestie-recap-pages  # once
+rsync -a --delete --exclude .git apps/web/dist-pages/ ../bestie-recap-pages/
+touch ../bestie-recap-pages/.nojekyll      # or Pages runs the files through Jekyll
+git -C ../bestie-recap-pages add -A
+git -C ../bestie-recap-pages -c user.name=treoa -c user.email=40723792+treoa@users.noreply.github.com commit -m Publish
+git -C ../bestie-recap-pages push
+```
+
+`pages:build` points the site at the Worker. Set `VITE_SHARE_NUMBERS=` and
+`VITE_STATS_ORIGIN=` (both empty) to build a copy that sends nothing and offers no links.
+
+Weak points of this hosting:
+
+- Pages sets no headers of ours, so there is no `frame-ancestors`. Only the check in
+  `main.tsx` stops the page being framed.
+- Every page on `treo.is-a.dev` is one origin. A script on any of them could read the saved
+  recaps and tamper with this page, so put no third-party script on any of them.
+- GitHub says Pages should not be used for sending passwords or card numbers.
+- `is-a.dev` owns the domain and can change or withdraw a name.
+
+### The Worker
+
+All commands run in `apps/web`, after `pnpm install --frozen-lockfile`.
+
+```sh
+pnpm exec wrangler login                               # opens a browser
+pnpm exec wrangler d1 create bestie-recap-stats --binding DB  # first time: writes its id into wrangler.jsonc
+pnpm cf:db                                             # creates the tables that are missing
+pnpm cf:deploy
+```
+
+`SITE` in `wrangler.jsonc` is the only page allowed to talk to it. A totals table made
+before 29 December 2026 needs `worker/add-columns.sql` run once. `pnpm cf:dev` runs the
+Worker on this computer with a local database. To read the totals:
+
+```sh
+pnpm exec wrangler d1 execute bestie-recap-stats --remote --command "SELECT * FROM totals"
+```
+
+The free plan allows 500 MB for the database and 100,000 written rows a day. Copies are
+capped at 1,000 a month and 32 KB each. Anyone can post made-up rows or copies up to the
+caps, since the Worker looks at no address.
 
 ## Limits
 

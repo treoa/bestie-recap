@@ -1,22 +1,24 @@
 // The only file that knows about the Telegram library. It is loaded on demand, so the demo
 // never downloads or runs any of it.
 //
-// What it calls: auth.* and account.getPassword to sign in and out, messages.getDialogs and
-// messages.getHistory to read, plus the library's own connection housekeeping. It never
-// sends, marks as read, reports online status or downloads media.
+// What it calls: auth.* and account.getPassword to sign in and out; messages.getDialogs,
+// messages.getHistory, contacts.getTopPeers, contacts.getContacts and contacts.search to
+// read; plus the library's own connection housekeeping. It never sends, marks as read,
+// reports online status or downloads media.
 
 import type { Message, MessageKind } from '@bestie/core';
 import {
   BaseTelegramClient,
+  Long,
   MemoryStorage,
   MtArgumentError,
   MtUnsupportedError,
   networkMiddlewares,
   tl,
+  User,
   type Message as TelegramMessage,
   type RpcCallMiddleware,
   type SentCode as TelegramSentCode,
-  type User,
 } from '@mtcute/web';
 import {
   checkPassword,
@@ -44,6 +46,10 @@ const SERVICE_NOTIFICATIONS_ID = 777000;
 /** A login step that gets no answer for this long is reported, not left spinning. */
 const AUTH_TIMEOUT_MS = 45_000;
 const LOGOUT_TIMEOUT_MS = 12_000;
+/** A search or the ranking that takes longer is given up on. */
+const LOOKUP_TIMEOUT_MS = 20_000;
+const SEARCH_LIMIT = 20;
+const FREQUENT_LIMIT = 10;
 /** Longer pauses than a day are not worth waiting out with a tab open. */
 const LONGEST_PAUSE_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
@@ -53,7 +59,8 @@ const OLD_CHATS_TO_STOP = 100;
 type OnPause = (seconds: number, during: Reading) => void;
 
 /**
- * Reads wait out Telegram's pauses and retry its server errors. Sign-in requests get
+ * Reads wait out Telegram's pauses and retry its server errors. Contact lookups do not:
+ * a search box that sat silent through a pause would look broken. Sign-in requests get
  * neither from us. That does not make them send-once: the library itself repeats any
  * request still unanswered when it resets a stalled connection, so a bad network can
  * deliver two codes.
@@ -68,7 +75,7 @@ export function middlewares(onPause: OnPause): RpcCallMiddleware[] {
   const retry = networkMiddlewares.internalErrorsHandler({ maxRetries: 3 });
   return [
     (context, next) =>
-      /^(auth|account)\./.test(context.request._)
+      /^(auth|account|contacts)\./.test(context.request._)
         ? next(context)
         : wait(context, (waited) => retry(waited, next)),
   ];
@@ -194,7 +201,7 @@ export function isRealPerson(peer: Person | { type: 'chat' }): peer is Person {
 
 type Readable = Pick<
   TelegramMessage,
-  'id' | 'date' | 'isOutgoing' | 'isService' | 'action' | 'media' | 'forward' | 'text' | 'raw'
+  'id' | 'date' | 'isOutgoing' | 'isService' | 'media' | 'forward' | 'text' | 'raw'
 >;
 
 function kindOf(media: Readable['media']): { kind: MessageKind; durationSeconds?: number } {
@@ -219,13 +226,25 @@ function kindOf(media: Readable['media']): { kind: MessageKind; durationSeconds?
   }
 }
 
+/**
+ * The library builds the whole photo or file to answer this, and one it cannot make sense of
+ * throws. That must cost the kind of one message, not the whole year.
+ */
+function mediaKind(message: Readable): ReturnType<typeof kindOf> {
+  try {
+    return kindOf(message.media);
+  } catch {
+    const photo = message.raw._ === 'message' && message.raw.media?._ === 'messageMediaPhoto';
+    return { kind: photo ? 'photo' : 'other' };
+  }
+}
+
 /** Everything core needs from a message. Null for service messages that are not calls. */
 export function toMessage(message: Readable): Message | null {
-  // The library has no name for a conference call, so that one is read from the raw message.
-  const call =
-    message.action?.type === 'call' ||
-    (message.raw._ === 'messageService' &&
-      message.raw.action._ === 'messageActionConferenceCall');
+  // Read from the raw message: the library has no name for a conference call, and building
+  // its action for other service messages can throw.
+  const action = message.raw._ === 'messageService' ? message.raw.action._ : '';
+  const call = action === 'messageActionPhoneCall' || action === 'messageActionConferenceCall';
   if (message.isService && !call) return null;
   const base = {
     id: message.id,
@@ -235,7 +254,7 @@ export function toMessage(message: Readable): Message | null {
   if (call) return { ...base, kind: 'call' };
   // A forwarded message counts, but its words are somebody else's.
   const text = message.forward ? '' : message.text;
-  return { ...base, ...kindOf(message.media), ...(text ? { text } : {}) };
+  return { ...base, ...mediaKind(message), ...(text ? { text } : {}) };
 }
 
 export function createGateway(client: BaseTelegramClient, pauses: PauseListeners): Gateway {
@@ -258,6 +277,82 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
     if (!pending) throw new GatewayError('unknown', { code: 'NO_CODE_REQUESTED' });
     return pending;
   };
+
+  /** Notes where the person's chat is, for history(), and describes them to the screen. */
+  const keep = (user: User): Friend => {
+    peers.set(user.id, user.inputPeer);
+    return {
+      id: user.id,
+      name: user.displayName,
+      firstName: user.firstName,
+      username: user.username,
+    };
+  };
+
+  /** The real people among `wanted`, in that order, each once. */
+  const people = (users: tl.TypeUser[], wanted: tl.TypePeer[]): Friend[] => {
+    const known = new Map(users.map((user) => [user.id, user]));
+    const found = new Map<number, Friend>();
+    for (const peer of wanted) {
+      const raw = peer._ === 'peerUser' ? known.get(peer.userId) : undefined;
+      // A "min" user, or one without an access hash, cannot be read.
+      if (raw?._ !== 'user' || raw.min || !raw.accessHash) continue;
+      const user = new User(raw);
+      if (isRealPerson(user) && !found.has(user.id)) found.set(user.id, keep(user));
+    }
+    return [...found.values()];
+  };
+
+  /** The contact list, asked for at the first search and kept for the rest of the login. */
+  let contacts: Promise<tl.TypeUser[]> | null = null;
+  const savedContacts = () => {
+    contacts ??= timed(
+      (abortSignal) =>
+        client.call({ _: 'contacts.getContacts', hash: Long.ZERO }, { abortSignal }),
+      LOOKUP_TIMEOUT_MS,
+    ).then(
+      (answer) => (answer._ === 'contacts.contacts' ? answer.users : []),
+      (error: unknown) => {
+        // Forgotten, so the next search asks again.
+        contacts = null;
+        throw error;
+      },
+    );
+    return contacts;
+  };
+
+  /** All of a user's @usernames: some accounts have more than one. */
+  const handles = (user: User) =>
+    (user.usernames ?? []).map(({ username }) => username.toLocaleLowerCase());
+
+  /** Everyone in `users` whose name or @username holds `wanted`. */
+  const matching = (users: tl.TypeUser[], wanted: string): tl.TypePeer[] =>
+    users.flatMap((raw) => {
+      if (raw._ !== 'user') return [];
+      const user = new User(raw);
+      const hit = [user.displayName.toLocaleLowerCase(), ...handles(user)].some((text) =>
+        text.includes(wanted),
+      );
+      return hit ? [{ _: 'peerUser' as const, userId: raw.id }] : [];
+    });
+
+  /** Telegram's own search. It has no minimum length in its docs, only an error for it. */
+  const searchTelegram = async (q: string) => {
+    try {
+      return await timed(
+        (abortSignal) =>
+          client.call({ _: 'contacts.search', q, limit: SEARCH_LIMIT }, { abortSignal }),
+        LOOKUP_TIMEOUT_MS,
+      );
+    } catch (error) {
+      const code = error instanceof GatewayError ? error.code : '';
+      if (code !== 'QUERY_TOO_SHORT' && code !== 'SEARCH_QUERY_EMPTY') throw error;
+      return { myResults: [], results: [], users: [] };
+    }
+  };
+
+  /** Until then Telegram has asked for no more searches. */
+  let searchBlockedUntil = 0;
 
   return {
     async sendCode(phone) {
@@ -355,33 +450,140 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
       let batch: Friend[] = [];
       // Per listing, so that trying again lists everyone again.
       const listed = new Set<number>();
-      let oldInARow = 0;
+      let checked = 0;
+      let joinedOnly = 0;
+      let unreadable = 0;
+      const step = () => {
+        const listing = { friends: batch, checked, joinedOnly, unreadable };
+        batch = [];
+        return listing;
+      };
       try {
-        for await (const dialog of iterDialogs(client, { archived: 'keep' })) {
-          const last = dialog.lastMessage?.date.getTime();
-          // Newest first after the pinned ones. A long run of old chats ends the search;
-          // a single one does not, in case the order is not exactly by last message.
-          if (!dialog.isPinned && last !== undefined) {
-            oldInARow = last < since ? oldInARow + 1 : 0;
-            if (oldInARow >= OLD_CHATS_TO_STOP) break;
-          }
-          const peer = dialog.peer;
-          if (last === undefined || last < since || !isRealPerson(peer)) continue;
-          if (listed.has(peer.id)) continue;
-          listed.add(peer.id);
-          peers.set(peer.id, peer.inputPeer);
-          batch.push({ id: peer.id, name: peer.displayName, firstName: peer.firstName });
-          if (batch.length === 20) {
-            yield batch;
-            batch = [];
+        let spoiled: GatewayError | null = null;
+        // The main list and the archive one after the other: each is newest first on its
+        // own, which the early stop relies on.
+        for (const archived of ['exclude', 'only'] as const) {
+          let oldInARow = 0;
+          try {
+            for await (const dialog of iterDialogs(client, { archived })) {
+              checked++;
+              // Before the filters, so the count moves even through a run of channels.
+              if (batch.length === 20 || checked % PAGE_SIZE === 0) yield step();
+              // The library throws on a chat whose details are missing from the answer.
+              // One such chat must not cost the rest of the list.
+              try {
+                const message = dialog.lastMessage;
+                const last = message?.date.getTime();
+                // Newest first after the pinned ones. A long run of old chats ends the
+                // search; a single one does not, in case the order is not exactly by last
+                // message.
+                if (!dialog.isPinned && last !== undefined) {
+                  oldInARow = last < since ? oldInARow + 1 : 0;
+                  if (oldInARow >= OLD_CHATS_TO_STOP) break;
+                }
+                const peer = dialog.peer;
+                if (last === undefined || last < since || !isRealPerson(peer)) continue;
+                // Telegram opens a chat by itself when a contact of yours signs up. Nothing
+                // was ever said in it, so there is nothing to recap.
+                if (message?.action?.type === 'contact_joined') joinedOnly++;
+                else if (!listed.has(peer.id)) {
+                  batch.push(keep(peer));
+                  listed.add(peer.id);
+                }
+              } catch {
+                unreadable++;
+              }
+            }
+          } catch (error) {
+            const known = toGatewayError(error);
+            // Anything Telegram or the network said ends the listing. A failure inside the
+            // library spoils this folder only, and the other is still read.
+            if (known.failure !== 'unknown' || known.code) throw known;
+            spoiled = known;
           }
         }
+        if (spoiled) throw spoiled;
       } catch (error) {
         // What was found before the failure can still be picked.
-        if (batch.length > 0) yield batch;
+        yield step();
         throw toGatewayError(error);
       }
-      yield batch;
+      yield step();
+    },
+
+    async frequent() {
+      const answer = await timed(
+        (abortSignal) =>
+          client.call(
+            {
+              _: 'contacts.getTopPeers',
+              correspondents: true,
+              offset: 0,
+              limit: FREQUENT_LIMIT,
+              hash: Long.ZERO,
+            },
+            { abortSignal },
+          ),
+        LOOKUP_TIMEOUT_MS,
+      );
+      // The user can turn the rating off, and then there is none to show.
+      if (answer._ !== 'contacts.topPeers') return [];
+      const ranked = answer.categories.find(
+        ({ category }) => category._ === 'topPeerCategoryCorrespondents',
+      );
+      return people(answer.users, ranked?.peers.map(({ peer }) => peer) ?? []);
+    },
+
+    async search(query) {
+      const q = query.replace(/^@/, '');
+      const wanted = q.toLocaleLowerCase();
+      const waitLeft = Math.ceil((searchBlockedUntil - Date.now()) / 1000);
+      if (waitLeft > 0) {
+        // Nothing is sent inside a wait. Contacts already fetched cost nothing to match.
+        const loaded = (await contacts?.catch(() => null)) ?? [];
+        return {
+          friends: people(loaded, matching(loaded, wanted)),
+          problem: new GatewayError('flood', { seconds: waitLeft }),
+        };
+      }
+
+      // Side by side, so that one failing still shows what the other found. Saved contacts
+      // are matched here because Telegram's own pages disagree on whether its search
+      // covers them.
+      const [saved, found] = await Promise.allSettled([savedContacts(), searchTelegram(q)]);
+      let problem: GatewayError | null = null;
+      for (const half of [saved, found]) {
+        if (half.status === 'fulfilled') continue;
+        const failure = toGatewayError(half.reason);
+        if (failure.failure === 'session-lost') throw failure;
+        if (failure.failure === 'flood') {
+          searchBlockedUntil = Math.max(searchBlockedUntil, Date.now() + failure.seconds * 1000);
+        }
+        // A wait is what the screen most needs to hear about.
+        if (!problem || failure.seconds > problem.seconds) problem = failure;
+      }
+
+      const mine = saved.status === 'fulfilled' ? saved.value : [];
+      const theirs =
+        found.status === 'fulfilled' ? found.value : { myResults: [], results: [], users: [] };
+      // `results` is all of Telegram, so strangers. Only an @username typed in full lets
+      // one in.
+      const exact = new Set(
+        query.startsWith('@')
+          ? theirs.users.flatMap((user) =>
+              user._ === 'user' && handles(new User(user)).includes(wanted) ? [user.id] : [],
+            )
+          : [],
+      );
+      const named = theirs.results.filter((p) => p._ === 'peerUser' && exact.has(p.userId));
+      return {
+        // Contacts last among the users, so that theirs are the names that count.
+        friends: people(
+          [...theirs.users, ...mine],
+          [...matching(mine, wanted), ...theirs.myResults, ...named],
+        ),
+        problem,
+      };
     },
 
     async history(friendId, cursor) {
@@ -390,7 +592,9 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
       try {
         const page = await getHistory(client, peer, {
           limit: PAGE_SIZE,
-          ...(cursor ? { offset: cursor } : {}),
+          // By id alone. A date as well means "sent before it", which would skip the rest
+          // of an album or a burst sent in the same second as the page's last message.
+          ...(cursor ? { offset: { id: cursor.id, date: 0 } } : {}),
         });
         return {
           messages: page.flatMap((message) => toMessage(message) ?? []),
@@ -411,6 +615,7 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
 
     async destroy() {
       peers.clear();
+      contacts = null;
       pending = null;
       me = '';
       await client.destroy();

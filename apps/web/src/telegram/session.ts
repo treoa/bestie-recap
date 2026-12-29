@@ -37,6 +37,11 @@ export class Session {
     return this.#state !== 'no';
   }
 
+  /** Whether closing the page now could leave a session behind at Telegram. */
+  get unsettled(): boolean {
+    return this.#state === 'maybe' || this.#state === 'yes';
+  }
+
   gateway(): Promise<Gateway> {
     if (this.#farewell) return Promise.reject(new GatewayError('session-lost'));
     // A failed load is forgotten, so the next tap tries again.

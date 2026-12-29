@@ -1,12 +1,14 @@
-// Cards for the small things: emojis, the word of the year, voice notes, photos and stickers.
+// Pages for the small things: emojis, the word of the year, voice notes, photos and stickers.
 
+import { FACES } from './glyphs.ts';
 import { formatters } from '../i18n/format.ts';
-import { arrow, bubble, burst, cloud, halftone, sparkle, waveform } from './art.ts';
+import { box, waveform } from './art.ts';
 import type { CardContext } from './context.ts';
-import { frame, line, title } from './frame.ts';
+import { POSTER, RIGHT, frame, head, line } from './frame.ts';
+import { liquid } from './lettering.ts';
 import { legendRow, need, type Card } from './parts.ts';
-import { MARGIN, WIDTH, estimateWidth, text } from './svg.ts';
-import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes } from './theme.ts';
+import { CONTENT_WIDTH, MARGIN, WIDTH, column, covered, estimateWidth, text } from './svg.ts';
+import { BLACK, ORANGE, PAPER, WHITE, themes, type Theme } from './theme.ts';
 
 function emojiModel(ctx: CardContext) {
   const f = formatters(ctx.t);
@@ -28,7 +30,7 @@ function emojiModel(ctx: CardContext) {
 
 export const emojis: Card = {
   svg: (ctx) => {
-    const theme = themes.sky;
+    const theme = themes.paper;
     const f = formatters(ctx.t);
     const m = emojiModel(ctx);
     const t = ctx.t.card.emojis;
@@ -40,24 +42,20 @@ export const emojis: Card = {
 
     return frame(
       ctx,
-      theme,
       'emojis',
+      theme,
       [
-        cloud(170, 960, 260, '#8fc2ee', 4),
-        cloud(940, 760, 300, '#8fc2ee', 6),
-        burst(850, 560, 120, YELLOW, -90),
-        title(theme, t.kicker),
-        line(500, t.title, 48, theme.soft),
-        sticker(WIDTH / 2, 760, 200, ORANGE),
-        emoji(WIDTH / 2, 840, 220, m.first.emoji),
+        head(theme, { title: t.title, caption: t.subtitle }),
+        sticker(WIDTH / 2, 750, 200, ORANGE),
+        emoji(WIDTH / 2, 830, 220, m.first.emoji),
         // The emoji is the picture above, and leaving it out keeps the line in our lettering.
         line(1050, m.item(m.first).replace(m.first.emoji, '').trim(), 60, theme.ink, 900),
         ...rest.flatMap((entry, i) => {
           const x = WIDTH / 2 + (i - (rest.length - 1) / 2) * 212;
           return [
-            sticker(x, 1180, 82, BLACK),
-            emoji(x, 1212, 88, entry.emoji),
-            text(x, 1324, f.number(entry.count), {
+            sticker(x, 1190, 82, BLACK),
+            emoji(x, 1222, 88, entry.emoji),
+            text(x, 1340, f.number(entry.count), {
               size: 44,
               weight: 900,
               anchor: 'middle',
@@ -67,10 +65,11 @@ export const emojis: Card = {
         }),
         ...m.people.map((person, i) => {
           if (person.emojis.length === 0) return '';
-          const y = 1456 + i * 110;
+          const y = 1490 + i * 120;
           return (
             text(MARGIN, y, person.name, {
               size: 56,
+              weight: 400,
               fill: theme.ink,
               // The three emojis on the right take about 300.
               maxWidth: 480,
@@ -99,41 +98,104 @@ export const emojis: Card = {
 function topWordModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const top = need(ctx.stats.topWord, 'a top word');
+  const peak = top.byMonth.indexOf(Math.max(...top.byMonth));
   return {
     // The word itself is left out of the model until it may be shown, so neither the
     // picture nor its description can contain it by accident.
-    word: ctx.showTopWord ? top.word : null,
+    word: ctx.showWords ? top.word : null,
     said: ctx.t.card.topWord.said(top.count, f.number(top.count)),
+    bySender: top.bySender,
+    byMonth: top.byMonth,
+    peak,
+    peakName: f.monthName(peak),
   };
+}
+
+/** Longer words are squeezed beyond reading, so they are only printed plainly. */
+const LIQUID_LETTERS = 12;
+const WORD_TOP = 236;
+const WORD_HEIGHT = 564;
+
+/**
+ * The word, or a closed black box while it is still a secret. It is always readable once
+ * in plain letters: the flowing ones are only a picture of it.
+ */
+function wordArt(ctx: CardContext, word: string | null, said: Theme): string {
+  const t = ctx.t.card.topWord;
+  if (word === null) {
+    return (
+      box(POSTER.x, WORD_TOP, POSTER.width, WORD_HEIGHT, BLACK) +
+      line(540, t.secretTitle, 130, WHITE, 900) +
+      line(640, t.secretHint, 48, '#cfc8bc', 400)
+    );
+  }
+  const capitals = word.toUpperCase();
+  if (Array.from(capitals).length <= LIQUID_LETTERS && covered(capitals, FACES[900])) {
+    const flow = { left: POSTER.x, width: POSTER.width, top: WORD_TOP, rowHeight: 132 };
+    return liquid(capitals, { ...flow, gap: 12, rows: 4 }, ORANGE) + line(920, word, 120, said.ink, 900);
+  }
+  return (
+    box(POSTER.x, WORD_TOP, POSTER.width, WORD_HEIGHT, BLACK) +
+    line(560, word, 170, WHITE, 900, CONTENT_WIDTH, 56)
+  );
 }
 
 export const topWord: Card = {
   svg: (ctx) => {
-    const theme = themes.black;
+    const f = formatters(ctx.t);
+    const theme = themes.paper;
     const m = topWordModel(ctx);
     const t = ctx.t.card.topWord;
+    const { me, friend } = m.bySender;
+    const inner = { left: MARGIN, width: WIDTH - MARGIN * 2 };
+    const cut = inner.left + (inner.width * me) / Math.max(1, me + friend);
+    // The count is at the outer edge and the name takes what room is left beside it.
+    const share = (x: number, anchor: 'start' | 'end', count: number, name: string) => {
+      const value = f.number(count);
+      const taken = estimateWidth(value, 40, 700) + 16;
+      const style = { size: 40, weight: 700, anchor, fill: BLACK } as const;
+      return (
+        text(x, 1218, value, style) +
+        text(anchor === 'start' ? x + taken : x - taken, 1218, name.toLowerCase(), {
+          ...style,
+          maxWidth: 400 - taken,
+        })
+      );
+    };
+    const peakCount = Math.max(1, m.byMonth[m.peak] ?? 1);
     return frame(
       ctx,
-      theme,
       'topWord',
+      null,
       [
-        title(theme, t.kicker),
-        ...(m.word === null
-          ? [
-              bubble(240, 600, 600, 300, ORANGE, BLACK, 'left'),
-              sparkle(880, 560, 40, PAPER),
-              sparkle(180, 980, 26, YELLOW),
-              line(1190, t.secretTitle, 120, theme.accent, 900),
-              line(1290, t.secretHint, 52, theme.soft),
-            ]
-          : [
-              burst(210, 660, 160, ORANGE, 160),
-              burst(880, 1140, 160, YELLOW, -20),
-              `<path d="M${MARGIN - 24} 790L${WIDTH - MARGIN + 24} 740V1010L${MARGIN - 24} 1060Z" fill="${PAPER}"/>`,
-              line(970, m.word, 200, BLACK, 900, 780),
-            ]),
-        line(1450, m.said, 64, theme.ink, 900),
-        halftone(MARGIN, 1520, 29, 5, 30, ORANGE),
+        text(WIDTH / 2, 196, t.title, {
+          size: 40,
+          weight: 400,
+          spacing: 12,
+          anchor: 'middle',
+          fill: BLACK,
+          maxWidth: 900,
+        }),
+        wordArt(ctx, m.word, theme),
+        line(1000, m.said, 56, theme.ink),
+        line(1060, t.mostUsed, 40, theme.soft, 400),
+        box(inner.left, 1120, Math.max(0, cut - inner.left - 4), 40, ORANGE),
+        box(cut + 4, 1120, Math.max(0, inner.left + inner.width - cut - 4), 40, BLACK),
+        share(inner.left, 'start', me, ctx.names.me),
+        share(RIGHT - 54, 'end', friend, ctx.names.friend),
+        ...m.byMonth.flatMap((count, i) => {
+          const x = MARGIN + i * 70 + 7;
+          return [
+            column(x, 1560, 56, (260 * count) / peakCount, i === m.peak ? ORANGE : BLACK),
+            text(x + 28, 1614, f.monthLetter(i), {
+              size: 40,
+              weight: 400,
+              anchor: 'middle',
+              fill: BLACK,
+            }),
+          ];
+        }),
+        line(1686, t.peak(m.peakName.toLowerCase()), 40, theme.ink),
       ].join(''),
     );
   },
@@ -165,17 +227,16 @@ export const voice: Card = {
     const t = ctx.t.card.voice;
     return frame(
       ctx,
-      theme,
       'voice',
+      theme,
       [
-        title(theme, t.kicker),
-        arrow(880, 420, 64, PAPER),
+        head(theme, { title: t.title }),
         waveform(WIDTH / 2, 660, theme.me),
         line(1050, m.totalLabel, 290, theme.accent, 900),
         line(1160, t.unit(m.total), 68, theme.ink, 900),
-        line(1250, m.talking, 52, theme.soft),
-        legendRow(theme, 1430, theme.me, m.me.name, m.me.value),
-        legendRow(theme, 1530, theme.friend, m.friend.name, m.friend.value),
+        line(1250, m.talking, 52, theme.soft, 400),
+        legendRow(theme, 1440, theme.me, m.me.name, m.me.value),
+        legendRow(theme, 1540, theme.friend, m.friend.name, m.friend.value),
       ].join(''),
     );
   },
@@ -207,23 +268,24 @@ function mediaModel(ctx: CardContext) {
 
 export const media: Card = {
   svg: (ctx) => {
-    const theme = themes.paper;
+    const theme = themes.orange;
     const m = mediaModel(ctx);
     const panel = (y: number, tilt: number, group: (typeof m)['photos']) => {
       // One row each, so that two full names fit.
       const person = (rowY: number, value: string, name: string) =>
         text(180, rowY, name, {
           size: 48,
-          fill: theme.soft,
+          weight: 400,
+          fill: BLACK,
           maxWidth: 720 - estimateWidth(value, 56, 900) - 32,
         }) + text(900, rowY, value, { size: 56, weight: 900, anchor: 'end', fill: BLACK });
       return (
         `<g transform="rotate(${tilt} ${WIDTH / 2} ${y + 250})">` +
-        `<rect x="146" y="${y + 20}" width="820" height="490" fill="${ORANGE}"/>` +
-        `<rect x="130" y="${y}" width="820" height="490" fill="${WHITE}" stroke="${BLACK}" stroke-width="8"/>` +
-        line(y + 190, group.total, 180, theme.accent, 900, 740) +
-        line(y + 276, group.label, 60, BLACK, 900, 740) +
-        `<path d="M200 ${y + 312}H880" stroke="${BLACK}" stroke-width="3"/>` +
+        box(146, y + 20, 820, 490, BLACK) +
+        `<rect x="130" y="${y}" width="820" height="490" fill="${PAPER}" stroke="${BLACK}" stroke-width="8"/>` +
+        line(y + 190, group.total, 180, BLACK, 900, 740) +
+        line(y + 276, group.label, 60, BLACK, 700, 740) +
+        box(200, y + 310, 680, 4, ORANGE) +
         person(y + 384, group.me, ctx.names.me) +
         person(y + 456, group.friend, ctx.names.friend) +
         '</g>'
@@ -231,14 +293,12 @@ export const media: Card = {
     };
     return frame(
       ctx,
-      theme,
       'media',
+      theme,
       [
-        title(theme, ctx.t.card.media.kicker),
+        head(theme, { title: ctx.t.card.media.title }),
         panel(500, -2, m.photos),
-        panel(1070, 2, m.stickers),
-        sparkle(930, 500, 44, BLACK),
-        sparkle(150, 1590, 36, ORANGE),
+        panel(1100, 2, m.stickers),
       ].join(''),
     );
   },

@@ -1,9 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import {
   CARD_COUNT,
+  card,
   cardSvg,
   goTo,
   goToTopWord,
+  wordsButton,
   lastExport,
   next,
   pngSize,
@@ -64,6 +66,48 @@ test('exports every card at full size', async ({ page }) => {
     expect(image.name).not.toMatch(/dana|aida|coffee/i);
     await next(page);
   }
+});
+
+/** How uneven the brightness is inside a box of a PNG. Flat ground with grain stays low. */
+function spread(page: Page, png: Buffer, box: [number, number, number, number]) {
+  return page.evaluate(
+    async ([data, [x, y, width, height]]) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1920;
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) return 0;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(x, y, width, height).data;
+      let sum = 0;
+      let squares = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const value = ((pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0)) / 3;
+        sum += value;
+        squares += value * value;
+      }
+      const count = pixels.length / 4;
+      return Math.sqrt(squares / count - (sum / count) ** 2);
+    },
+    [png.toString('base64'), box] as const,
+  );
+}
+
+test('has the prints in the exported picture, from a cold start', async ({ page }) => {
+  await withoutShareSheet(page);
+  await page.goto('/');
+  await startDemo(page);
+  // The print beside the word on the cover, the first thing ever drawn.
+  const cover = await saveImage(page);
+  expect(await spread(page, cover.bytes, [560, 960, 400, 480])).toBeGreaterThan(30);
+
+  while (!(await card(page).getAttribute('alt'))?.includes('biggest day')) await next(page);
+  await settled(page);
+  const day = await saveImage(page);
+  expect(await spread(page, day.bytes, [200, 800, 600, 500])).toBeGreaterThan(30);
 });
 
 test('hands the share sheet a PNG of exactly what is on screen', async ({ page }) => {
@@ -152,27 +196,29 @@ test('leaves the top word out of the image until it is switched on', async ({ pa
   await goToTopWord(page);
 
   // "coffee" is the demo chat's top word.
-  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await expect(wordsButton(page)).toHaveText('Show the words');
   const hidden = await saveImage(page);
   expect(await lastExport(page)).toBe(await cardSvg(page));
   expect(await lastExport(page)).not.toContain('coffee');
   expect(await page.content()).not.toContain('coffee');
 
-  await page.getByRole('checkbox').check();
+  await wordsButton(page).click();
+  await expect(wordsButton(page)).toHaveText('Hide the words');
   await settled(page);
   const shown = await saveImage(page);
   expect(await lastExport(page)).toContain('data-text="coffee"');
   expect(shown.bytes.equals(hidden.bytes)).toBe(false);
 
-  await page.getByRole('checkbox').uncheck();
+  await wordsButton(page).click();
   await settled(page);
   const again = await saveImage(page);
   expect(again.bytes.equals(hidden.bytes)).toBe(true);
 });
 
+// Below the poster the two names are set in lower case.
 for (const [choice, expected] of [
-  ['hide', 'Bestie'],
-  ['nickname', 'Sunshine'],
+  ['hide', 'aida &amp; bestie'],
+  ['nickname', 'aida &amp; sunshine'],
 ] as const) {
   test(`${choice}: the friend's name is gone from every card and image`, async ({ page }) => {
     await withoutShareSheet(page);
@@ -195,8 +241,8 @@ for (const [choice, expected] of [
     for (let i = 1; i <= CARD_COUNT; i++) {
       await settled(page);
       const svg = await cardSvg(page);
-      expect(svg).not.toContain('Dana');
-      expect(svg).toContain(expected);
+      expect(svg.toLowerCase()).not.toContain('dana');
+      expect(svg).toContain(`data-text="${expected}"`);
       expect(await lastExport(page)).toBe(svg);
       expect(await page.locator('img.card').getAttribute('alt')).not.toContain('Dana');
       await next(page);

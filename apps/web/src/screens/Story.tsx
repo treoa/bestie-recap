@@ -31,16 +31,18 @@ export interface StoryProps {
   recap: Recap;
   index: number;
   choice: NameChoice;
-  showTopWord: boolean;
+  showWords: boolean;
+  showAnswers: boolean;
+  onShowAnswers: (show: boolean) => void;
   onIndex: (index: number) => void;
   onChoice: (choice: NameChoice) => void;
-  onShowTopWord: (show: boolean) => void;
+  onShowWords: (show: boolean) => void;
   onClose: () => void;
   onFinish: () => void;
 }
 
 export function Story(props: StoryProps) {
-  const { t, recap, index, choice, showTopWord, onIndex, onClose, onFinish } = props;
+  const { t, recap, index, choice, showWords, showAnswers, onIndex, onClose, onFinish } = props;
   const region = useFocusOnMount<HTMLElement>();
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null);
   const [naming, setNaming] = useState(false);
@@ -51,6 +53,7 @@ export function Story(props: StoryProps) {
   const [sharing] = useState(() => canShareFile(pngFile(new Blob(['probe']), 'probe.png')));
 
   const id = recap.cards[index];
+  const wordPage = id === 'topWord' || id === 'words' || id === 'stretch';
   const context = useMemo(
     () =>
       createCardContext({
@@ -60,9 +63,10 @@ export function Story(props: StoryProps) {
         choice,
         t,
         demo: recap.demo,
-        showTopWord,
+        showWords,
+        showAnswers,
       }),
-    [recap, choice, t, showTopWord],
+    [recap, choice, t, showWords, showAnswers],
   );
   const svg = useMemo(() => (id ? renderCard(id, context) : null), [id, context]);
   const alt = useMemo(() => (id ? describeCard(id, context) : ''), [id, context]);
@@ -200,17 +204,35 @@ export function Story(props: StoryProps) {
       </div>
 
       <footer className="story-bottom">
-        {id === 'topWord' && (
+        {wordPage && (
+          // A button the size of the others: as a small tick box it was missed, and the
+          // covered words read as a fault.
+          <button
+            type="button"
+            className={`button words ${context.showWords ? 'secondary' : 'primary'}`}
+            onClick={() => {
+              props.onShowWords(!showWords);
+            }}
+          >
+            {context.showWords ? t.story.hideWords : t.story.showWords}
+          </button>
+        )}
+        {id === 'quiz' && (
           <label className="choice reveal">
             <input
               type="checkbox"
-              checked={showTopWord}
+              checked={showAnswers}
               onChange={(event) => {
-                props.onShowTopWord(event.target.checked);
+                props.onShowAnswers(event.target.checked);
               }}
             />
-            <span>{t.story.showWord}</span>
+            <span>{t.story.showAnswers}</span>
           </label>
+        )}
+        {wordPage && context.wordHeld && (
+          <p className="hint" role="status">
+            {t.story.wordHeld}
+          </p>
         )}
         {broken && (
           <p className="error" role="alert">
@@ -255,6 +277,7 @@ export function Story(props: StoryProps) {
         <NameDialog
           t={t}
           friend={recap.friend}
+          demo={recap.demo}
           choice={choice}
           onChange={props.onChoice}
           onClose={() => {

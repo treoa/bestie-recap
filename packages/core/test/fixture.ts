@@ -77,6 +77,21 @@ export const expected: RecapStats = {
   // 00: 2 3 4. 04: 17. 05: 18. 08: 23. 10: 5 6 7. 12: 11-16. 16: 8 9. 20: 19-22. 22: 10. 23: 24.
   byHour: [3, 0, 0, 0, 1, 1, 0, 0, 1, 0, 3, 0, 6, 0, 0, 0, 2, 0, 0, 0, 4, 0, 1, 1],
   firstMessage: { timestamp: Date.parse('2026-01-01T00:30:00+05:00'), date: '2026-01-01', sender: 'me' },
+  // 1 Jan: 2 3 4. 2 Jan: 5 6 7. 3 Jan: 8 9 10. 8 Mar: 11-16. 10 May: 17 18. Then one a
+  // day: 19, 20, 21, 22, 23, 24. 3+3+3+6+2+6 = 23.
+  activeDays: [
+    { date: '2026-01-01', count: 3 },
+    { date: '2026-01-02', count: 3 },
+    { date: '2026-01-03', count: 3 },
+    { date: '2026-03-08', count: 6 },
+    { date: '2026-05-10', count: 2 },
+    { date: '2026-06-10', count: 1 },
+    { date: '2026-06-11', count: 1 },
+    { date: '2026-06-12', count: 1 },
+    { date: '2026-06-13', count: 1 },
+    { date: '2026-09-01', count: 1 },
+    { date: '2026-12-31', count: 1 },
+  ],
   busiestDay: { date: '2026-03-08', count: 6 },
   // Runs: 1-3 Jan (3 days), 10-13 Jun (4 days), the rest single days.
   longestStreak: { days: 4, from: '2026-06-10', to: '2026-06-13' },
@@ -118,26 +133,63 @@ export const expected: RecapStats = {
       { emoji: '😂', count: 1 },
     ],
   },
+  // Messages, not emojis. me: message 11, with three. friend: message 12. No 🤣 anywhere.
+  laughs: { me: 1, friend: 1 },
   // coffee: two in message 3, one each in 4, 10 and 11. елка has three.
-  topWord: { word: 'coffee', count: 5 },
+  // Mine are 4 and 11; the friend's are 3 (twice) and 10. 3, 4 and 10 are January, 11 March.
+  topWord: {
+    word: 'coffee',
+    count: 5,
+    bySender: { me: 2, friend: 3 },
+    byMonth: [4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  },
   // Messages 5 and 6. The round video and the call are not voice messages.
   voice: { count: { me: 1, friend: 1 }, seconds: 120 },
   // 8 and 9.
   stickers: { me: 1, friend: 1 },
   // 7 and 21.
   photos: { me: 2, friend: 0 },
+  // Mine: coffee in 4 and 11, then one each of happy new year (2), definitely (4),
+  // morning (18), sunset (21) and fireworks (24); ties go in string order. The friend's:
+  // coffee three times, елка three times, tomorrow (3) and sleepless (17).
+  words: {
+    me: [
+    ],
+    friend: [
+      { word: 'coffee', count: 3 },
+      { word: 'елка', count: 3 },
+    ],
+  },
+  // Nothing is said five times by one and never by the other.
+  ownWord: { me: null, friend: null },
+  // No typed laugh, and no letter three times running ("sleepless" has two of two).
+  laughWord: { me: null, friend: null },
+  stretches: { me: { count: 0, longest: null }, friend: { count: 0, longest: null } },
+  // Every text has a small letter or no capitals at all. 3 and 10 ask something.
+  shouts: { me: 0, friend: 0 },
+  questions: { me: 0, friend: 2 },
+  // Before 05:00: 2 and 4 are mine, 3 and 17 the friend's.
+  night: { me: 2, friend: 2 },
+  // Mine: 6 and 7. The friend's: 14 and 15.
+  inARow: { me: 2, friend: 2 },
+  // From message 23 (1 Sep 08:00) to 24 (31 Dec 23:59:59): 121 days, 15 hours and a bit.
+  silence: { hours: 2919, date: '2026-12-31', brokenBy: 'me' },
 };
 
 /**
- * Thresholds: totals and firstMessage need 1 message; months need 2 active months;
- * busiestDay needs 5 messages that day; streak 3 days; rhythm 20 messages; latestNight
- * any night message; starters 5 conversations; replyTime 3 samples from each person;
- * emojis 5 uses; topWord 5 uses; voice 3 messages; media 3 stickers plus photos.
- * Voice has only 2 here, so it is the one hidden card.
+ * Thresholds: totals and firstMessage need 1 message; days need 5 active days; months
+ * need 2 active months; busiestDay needs 5 messages that day; streak 3 days; rhythm 20
+ * messages; latestNight any night message; starters 5 conversations; replyTime 3 samples
+ * from each person; habits 20 messages and one true habit each (me: 12 messages to 11;
+ * friend: replies in 60 s to my 120 s); emojis 5 uses; topWord 5 uses; voice 3 messages;
+ * media 3 stickers plus photos; silence 48 quiet hours; quiz 3 things worth guessing (none
+ * here reaches its minimum); versus 4 comparisons (only messages, starts and replies do);
+ * words 3 words said 3 times by each; stretch a drawn out word from each.
  */
 export const expectedCards: CardId[] = [
   'firstMessage',
   'totals',
+  'days',
   'months',
   'busiestDay',
   'streak',
@@ -145,6 +197,8 @@ export const expectedCards: CardId[] = [
   'latestNight',
   'starters',
   'replyTime',
+  'silence',
+  'habits',
   'emojis',
   'topWord',
   'media',

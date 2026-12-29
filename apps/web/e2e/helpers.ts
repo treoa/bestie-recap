@@ -1,8 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
 
-/** The cover and the thirteen cards. */
-export const CARD_COUNT = 14;
+/** The cover and the twenty cards. */
+export const CARD_COUNT = 21;
+
+/** Cards carry their prints inline, and a short word can turn up in base64 by chance. */
+const withoutPictures = (svg: string) =>
+  svg.replace(/data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+/g, 'data:inlined');
 
 /**
  * Every test fails on a console message or page error: the app must be silent. Only a
@@ -28,7 +32,7 @@ export const shareButton = (page: Page) =>
 
 export async function cardSvg(page: Page): Promise<string> {
   const src = (await card(page).getAttribute('src')) ?? '';
-  return decodeURIComponent(src.slice(src.indexOf(',') + 1));
+  return withoutPictures(decodeURIComponent(src.slice(src.indexOf(',') + 1)));
 }
 
 export async function position(page: Page): Promise<number> {
@@ -42,7 +46,8 @@ export async function settled(page: Page) {
       card(page).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 1080),
     )
     .toBe(true);
-  await expect(shareButton(page)).toBeEnabled();
+  // A grainy card takes a moment to encode, longer with many browsers at work at once.
+  await expect(shareButton(page)).toBeEnabled({ timeout: 15_000 });
 }
 
 export async function startDemo(page: Page) {
@@ -59,9 +64,14 @@ export async function goTo(page: Page, number: number) {
   await settled(page);
 }
 
+export const wordsButton = (page: Page) =>
+  page.getByRole('button', { name: /^(Show|Hide) the words$/ });
+
 /** The word card is found by its toggle, not by a position that could move. */
 export async function goToTopWord(page: Page) {
-  while ((await page.getByRole('checkbox').count()) === 0) await next(page);
+  while ((await wordsButton(page).count()) === 0) {
+    await next(page);
+  }
   await settled(page);
 }
 
@@ -122,7 +132,8 @@ export const stored = (page: Page) =>
     databases: (await indexedDB.databases()).length,
     caches: (await caches.keys()).length,
     cookie: document.cookie,
-    url: location.href.replace(location.origin, ''),
+    // Past the folder the site is served from, so that a query or a fragment would show.
+    url: location.href.replace(new URL('.', location.href).href, '/'),
   }));
 
 export const NOTHING_STORED = {
@@ -156,5 +167,32 @@ export async function lastExport(page: Page): Promise<string> {
   const src = await page.evaluate(() =>
     (window as unknown as { __drawn: string[] }).__drawn.at(-1),
   );
-  return decodeURIComponent((src ?? '').slice((src ?? '').indexOf(',') + 1));
+  return withoutPictures(decodeURIComponent((src ?? '').slice((src ?? '').indexOf(',') + 1)));
+}
+
+/** A chat in the shape Telegram Desktop writes, three weeks of two people. */
+export function exportFile(): Buffer {
+  const messages = Array.from({ length: 120 }, (_, i) => ({
+    id: i + 1,
+    type: 'message',
+    date_unixtime: String(Date.UTC(2026, 2, 1 + Math.floor(i / 6), 9, i % 6) / 1000),
+    from: i % 3 ? 'Dana K' : 'Aida N',
+    from_id: i % 3 ? 'user7' : 'user9',
+    text: i % 4 ? 'coffee secretword' : ['wait ', { type: 'bold', text: 'coffee' }],
+  }));
+  return Buffer.from(
+    JSON.stringify({ name: 'Dana K', type: 'personal_chat', id: 7, messages }),
+  );
+}
+
+export const upload = (content: Buffer) => ({
+  name: 'result.json',
+  mimeType: 'application/json',
+  buffer: content,
+});
+
+/** The export is offered on the first login step, before anything is typed. */
+export async function openImport(page: Page) {
+  await page.getByRole('button', { name: 'Make my recap' }).click();
+  await page.getByRole('button', { name: /Use a chat export/ }).click();
 }

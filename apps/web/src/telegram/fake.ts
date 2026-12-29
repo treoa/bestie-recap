@@ -15,11 +15,12 @@ import {
 export const FAKE_MARKER = 'bestie-fake-gateway';
 
 const PAGE = 500;
-const friend = (id: number, firstName: string, name = firstName): Friend => ({
-  id,
-  name,
-  firstName,
-});
+const friend = (
+  id: number,
+  firstName: string,
+  name = firstName,
+  username: string | null = null,
+): Friend => ({ id, name, firstName, username });
 
 const FRIENDS = [
   friend(1, 'Dana'),
@@ -30,6 +31,9 @@ const FRIENDS = [
   friend(6, 'Gone', 'Gone session'),
   friend(7, 'Әлия', 'Әлия Қайратқызы'),
 ];
+
+/** A contact the listing does not turn up: only the search finds them. */
+const ELSEWHERE = friend(8, 'Zarina', 'Zarina', 'zarina_k');
 
 export function connect(): Gateway {
   const log: string[] = [];
@@ -66,6 +70,8 @@ export function connect(): Gateway {
     signIn: (code) => {
       note('signIn');
       if (digit === '3') return Promise.reject(new GatewayError('no-account'));
+      // 33333: the request is never answered, so it may or may not have signed us in.
+      if (code === '33333') return Promise.reject(new GatewayError('network'));
       if (code === '22222') return Promise.reject(new GatewayError('code-expired'));
       if (code !== '12345') return Promise.reject(new GatewayError('code-invalid'));
       return Promise.resolve(digit === '2' ? 'password' : 'signed-in');
@@ -84,13 +90,32 @@ export function connect(): Gateway {
       // 8: the first listing breaks off, the second is made to wait and then finishes.
       if (digit === '8') {
         if (listings++ === 0) {
-          yield FRIENDS.slice(0, 1);
+          yield { friends: FRIENDS.slice(0, 1), checked: 3, joinedOnly: 0, unreadable: 0 };
           throw new GatewayError('network');
         }
         pauses.chats(2);
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
-      yield FRIENDS;
+      yield { friends: FRIENDS, checked: 12, joinedOnly: 2, unreadable: 0 };
+    },
+    frequent: () => {
+      note('frequent');
+      return Promise.resolve(FRIENDS.slice(0, 1));
+    },
+    search: (query) => {
+      note('search');
+      const q = query.replace(/^@/, '').toLowerCase();
+      // Two queries stand for a search that fails: no answer, and a wait.
+      const problem =
+        q === 'broken'
+          ? new GatewayError('network')
+          : q === 'flood'
+            ? new GatewayError('flood', { seconds: 90 })
+            : null;
+      const found = [...FRIENDS, ELSEWHERE].filter(
+        ({ name, username }) => name.toLowerCase().includes(q) || username?.includes(q),
+      );
+      return Promise.resolve({ friends: found, problem });
     },
     history: (friendId, cursor) => {
       note('history');

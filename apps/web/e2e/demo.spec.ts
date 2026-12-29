@@ -4,6 +4,7 @@ import {
   card,
   cardSvg,
   goToTopWord,
+  wordsButton,
   next,
   position,
   settled,
@@ -23,6 +24,8 @@ test('the intro states what this is and offers both ways in', async ({ page }) =
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bestie Recap');
   await expect(page.getByRole('button', { name: 'Try demo' })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeInViewport();
+  // This copy has no server behind it, so it offers to keep nothing.
+  await expect(page.getByText('No server of ours, no analytics, no ads.')).toBeVisible();
 });
 
 test('"Make my recap" connects to nothing until a code is asked for', async ({ page }) => {
@@ -55,7 +58,7 @@ test('the demo walks every card, labelled as a demo, to the end screen', async (
     const alt = (await card(page).getAttribute('alt')) ?? '';
     expect(alt.length).toBeGreaterThan(20);
     const svg = await cardSvg(page);
-    expect(svg).toContain('data-text="DEMO"');
+    expect(svg).toContain('data-text="Demo with a made-up chat"');
     expect(
       await card(page).evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight]),
     ).toEqual([1080, 1920]);
@@ -178,7 +181,7 @@ test('everything fits the screen without the bars covering the card', async ({ p
   expect((await fits()).x).toBeLessThanOrEqual(0);
   await startDemo(page);
   await goToTopWord(page);
-  await expect(page.getByRole('checkbox')).toBeInViewport({ ratio: 1 });
+  await expect(wordsButton(page)).toBeInViewport({ ratio: 1 });
 
   const { x, y } = await fits();
   expect(x).toBeLessThanOrEqual(0);

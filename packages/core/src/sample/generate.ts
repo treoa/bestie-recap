@@ -56,6 +56,14 @@ const LINES = [
   'давай завтра ✨',
 ];
 
+// Each also has ways of their own, so the pages about their words have something to show.
+const OWN_LINES: Record<Sender, readonly string[]> = {
+  me: ['DANAAAAAA look', 'omg bestie 🫠', 'NOOOOO WAY', 'hahaha ok bestie'],
+  friend: ['AIDAAAAAAAA', 'yesssss ✨', 'ахахах это шедевр', 'пожалуйста 🥺'],
+};
+/** One in this many texts is such a line. */
+const OWN_EVERY = 40;
+
 const HOUR_WEIGHTS = [
   2, 1, 0.5, 0.2, 0.1, 0.1, 0.3, 2, 4, 5, 5, 6, 8, 8, 6, 6, 7, 9, 10, 12, 13, 14, 11, 6,
 ];
@@ -132,6 +140,17 @@ export function generateSampleMessages(seed = 2026): Message[] {
     // Aida's birthday: the busiest day of the year.
     if (date === '03-14') conversation(day + (11 - OFFSET_HOURS) * 3_600_000, 'friend', 180);
   }
+
+  // Swapped in afterwards, so that they take no random draws and no times or counts move.
+  const used: Record<Sender, number> = { me: 0, friend: 0 };
+  drafts
+    .filter((draft) => draft.text !== undefined)
+    .forEach((draft, index) => {
+      if (index % OWN_EVERY !== 0) return;
+      const lines = OWN_LINES[draft.sender];
+      const line = lines[used[draft.sender]++ % lines.length];
+      if (line !== undefined) draft.text = line;
+    });
 
   // One memorable very late message.
   push(Date.UTC(2026, 9, 3, 4 - OFFSET_HOURS, 47, 12), 'friend', 'text', 'are you still up?? 👀');

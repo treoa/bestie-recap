@@ -1,42 +1,53 @@
-"""Turns Montserrat into outline data for the card renderers.
+"""Turns TikTok Sans, and a few Japanese characters of Dela Gothic One, into outline data.
 
 Cards are SVG images, which cannot load page fonts, so lettering is drawn as paths.
 This also makes them identical on every device and allows the lettering to be bent.
+TikTok Sans covers Russian, Kazakh and romanised Japanese, and widens far enough for
+headlines, so one family does both. The screens get small web copies of it.
 
-Regenerate from an empty folder:
-    npm pack @fontsource/montserrat@5.3.1 && tar -xzf fontsource-montserrat-5.3.1.tgz
-    python -I <repo>/apps/web/scripts/build_glyphs.py package
-Needs fontTools.
+Regenerate from the repository root (needs fontTools and brotli):
+    python -I apps/web/scripts/build_glyphs.py
 """
 
 import json
 import shutil
-import sys
 from pathlib import Path
 
+from fontTools import subset
 from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
+from fontTools.varLib import instancer
 
-WEIGHTS = (700, 900)
-SUBSETS = ("latin", "latin-ext", "cyrillic", "cyrillic-ext")
+WEB = Path(__file__).resolve().parent.parent
+SOURCES = WEB.parent.parent / "design" / "mockups"
+# name in the module: where on the variable font's axes it is taken. 1000 is the headline
+# face, so that it can be asked for like a weight.
+FACES = {
+    400: {"wght": 400, "wdth": 100, "opsz": 14, "slnt": 0},
+    700: {"wght": 700, "wdth": 100, "opsz": 24, "slnt": 0},
+    900: {"wght": 900, "wdth": 110, "opsz": 36, "slnt": 0},
+    1000: {"wght": 900, "wdth": 150, "opsz": 36, "slnt": 0},
+}
 CHARACTERS = (
     "".join(chr(c) for c in range(32, 127))
     + "".join(chr(c) for c in range(0xC0, 0x100))
     + "".join(chr(c) for c in range(0x410, 0x450))
     + "ЁёӘәҒғҚқҢңӨөҰұҮүҺһІі"
+    + "ŌōŪū"
     + "’‘“”…–—№×÷·•°«»→←"
 )
 
 
 class PathPen(BasePen):
-    """Absolute M, L, Q, C, Z only, with y pointing down as in SVG."""
+    """Absolute M, L, Q, C, Z only, on 1000 units to the em, y pointing down as in SVG."""
 
-    def __init__(self, glyph_set):
+    def __init__(self, glyph_set, units):
         super().__init__(glyph_set)
+        self.scale = 1000 / units
         self.commands = []
 
     def _write(self, command, *points):
-        numbers = [str(n) for x, y in points for n in (round(x), -round(y))]
+        numbers = [str(n) for x, y in points for n in (round(x * self.scale), -round(y * self.scale))]
         self.commands.append(command + " ".join(numbers))
 
     def _moveTo(self, p):
@@ -55,53 +66,78 @@ class PathPen(BasePen):
         self.commands.append("Z")
 
 
-def outlines(files, weight):
+def outlines(font, characters):
+    units = font["head"].unitsPerEm
+    cmap = font.getBestCmap()
+    glyph_set = font.getGlyphSet()
     glyphs = {}
-    cap_height = None
-    for subset in SUBSETS:
-        font = TTFont(files / f"montserrat-{subset}-{weight}-normal.woff")
-        cmap = font.getBestCmap()
-        glyph_set = font.getGlyphSet()
-        assert font["head"].unitsPerEm == 1000
-        cap_height = font["OS/2"].sCapHeight
-        for character in CHARACTERS:
-            name = cmap.get(ord(character))
-            if name is None or character in glyphs:
-                continue
-            pen = PathPen(glyph_set)
-            glyph_set[name].draw(pen)
-            glyphs[character] = [font["hmtx"][name][0], "".join(pen.commands)]
-    return glyphs, cap_height
+    for character in characters:
+        name = cmap.get(ord(character))
+        if name is None or character in glyphs:
+            continue
+        pen = PathPen(glyph_set, units)
+        glyph_set[name].draw(pen)
+        glyphs[character] = [round(font["hmtx"][name][0] * 1000 / units), "".join(pen.commands)]
+    return glyphs
+
+
+def instance(location):
+    source = TTFont(SOURCES / "tiktok-sans.ttf")
+    return instancer.instantiateVariableFont(source, location)
+
+
+def web_font(location, name):
+    """A small copy for the screens, which can load a font where a card cannot."""
+    font = instance(location)
+    options = subset.Options()
+    options.flavor = "woff2"
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(text=CHARACTERS)
+    subsetter.subset(font)
+    out = WEB / "public" / name
+    font.flavor = "woff2"
+    font.save(out)
+    print(out, out.stat().st_size, "bytes")
 
 
 def main():
-    package = Path(sys.argv[1])
-    cards = Path(__file__).resolve().parent.parent / "src" / "cards"
     faces = {}
-    for weight in WEIGHTS:
-        faces[weight], cap_height = outlines(package / "files", weight)
-        missing = [c for c in CHARACTERS if c not in faces[weight]]
-        print(f"{weight}: {len(faces[weight])} glyphs, not in font: {''.join(missing)!r}")
+    cap_height = 0
+    for key, location in FACES.items():
+        font = instance(location)
+        faces[key] = outlines(font, CHARACTERS)
+        cap_height = round(font["OS/2"].sCapHeight * 1000 / font["head"].unitsPerEm)
+        missing = [c for c in CHARACTERS if c not in faces[key]]
+        print(f"{key}: {len(faces[key])} glyphs, not in font: {''.join(missing)!r}")
 
-    body = ",\n".join(
-        f"  {weight}: {json.dumps(faces[weight], ensure_ascii=False, separators=(',', ':'))}"
-        for weight in WEIGHTS
-    )
-    out = cards / "glyphs.ts"
+    japanese = TTFont(SOURCES / "dela-kanji.ttf")
+    kanji = outlines(japanese, [chr(c) for c in sorted(japanese.getBestCmap()) if c > 0x2FFF])
+
+    def dump(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    body = ",\n".join(f"  {key}: {dump(faces[key])}" for key in FACES)
+    out = WEB / "src" / "cards" / "glyphs.ts"
     out.write_text(
-        "// Generated by scripts/build_glyphs.py from Montserrat (SIL OFL 1.1, see\n"
-        "// apps/web/public/montserrat-OFL.txt).\n"
+        "// Generated by scripts/build_glyphs.py from TikTok Sans and Dela Gothic One (both SIL\n"
+        "// OFL 1.1, see apps/web/public/tiktoksans-OFL.txt and dela-OFL.txt).\n"
         "// Do not edit. Units are 1000 to the em, y points down.\n\n"
         f"export const CAP_HEIGHT = {cap_height};\n\n"
         "export type Face = Readonly<Record<string, readonly [advance: number, path: string]>>;\n\n"
         "export const FACES = {\n"
         f"{body},\n"
-        "} as unknown as Readonly<Record<700 | 900, Face>>;\n",
+        "} as unknown as Readonly<Record<400 | 700 | 900 | 1000, Face>>;\n\n"
+        "/** The Japanese the cards write. Nothing else in Japanese can be drawn. */\n"
+        f"export const KANJI = {dump(kanji)} as unknown as Face;\n",
         encoding="utf-8",
     )
-    # The licence has to travel with the outlines, so it is served with the built site.
-    shutil.copy(package / "LICENSE", cards.parent.parent / "public" / "montserrat-OFL.txt")
     print(out, out.stat().st_size, "bytes")
+
+    web_font(FACES[400] | {"wght": (400, 700)}, "text.woff2")
+    web_font(FACES[1000], "headline.woff2")
+    # The licences have to travel with the outlines, so they are served with the built site.
+    shutil.copy(SOURCES / "OFL-tiktok-sans.txt", WEB / "public" / "tiktoksans-OFL.txt")
+    shutil.copy(SOURCES / "OFL-dela.txt", WEB / "public" / "dela-OFL.txt")
 
 
 if __name__ == "__main__":

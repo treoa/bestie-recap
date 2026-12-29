@@ -1,0 +1,31 @@
+// The Cloudflare Worker that keeps the rounded totals. The site is not here: see README.
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "bestie-recap",
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": true,
+	// Or earlier versions would stay reachable at addresses of their own.
+	"preview_urls": false,
+	// Where the site is: only it may send, and other addresses here forward to it.
+	"vars": {
+		"SITE": "https://treo.is-a.dev/bestie-recap/"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "bestie-recap-stats",
+			// Printed by `wrangler d1 create bestie-recap-stats`.
+			"database_id": "85ec68d7-702e-4c72-b1cb-6fb00d105f84",
+		},
+	],
+	"triggers": {
+		"crons": [
+			"17 3 * * *"
+		]
+	},
+	// Invocation logs can hold visitors' IP addresses, so there are none.
+	"observability": {
+		"enabled": false
+	},
+}

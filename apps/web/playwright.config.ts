@@ -9,6 +9,14 @@ const serve = (outDir: string, port: number, mode = 'production') =>
   `pnpm exec vite build --mode ${mode} --outDir ${outDir} && ` +
   `pnpm exec vite preview --mode ${mode} --outDir ${outDir} --host 127.0.0.1 --port ${port} --strictPort`;
 
+// These win over .env.local: a test must never be built with the real app keys.
+const DUMMY = {
+  VITE_TG_API_ID: '1',
+  VITE_TG_API_HASH: '0'.repeat(32),
+  VITE_SHARE_NUMBERS: '',
+  VITE_STATS_ORIGIN: '',
+};
+
 const phones = { chromium: devices['Pixel 7'], webkit: devices['iPhone 14'] };
 const sizes = [
   { width: 360, height: 800 },
@@ -38,9 +46,13 @@ export default defineConfig({
       command: serve('dist-e2e', 4317),
       url: ORIGIN,
       reuseExistingServer: false,
-      // These win over .env.local: a test must never be built with the real app keys.
-      env: { VITE_TG_API_ID: '1', VITE_TG_API_HASH: '0'.repeat(32) },
+      env: DUMMY,
     },
-    { command: serve('dist-fake', 4318, 'fake'), url: FAKE_ORIGIN, reuseExistingServer: false },
+    {
+      command: serve('dist-fake', 4318, 'fake'),
+      url: FAKE_ORIGIN,
+      reuseExistingServer: false,
+      env: DUMMY,
+    },
   ],
 });

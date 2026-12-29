@@ -67,13 +67,7 @@ export function PhoneStep({
           {busy ? t.mine.working : t.mine.phone.send}
         </button>
       </form>
-      <section className="panel">
-        <ul>
-          {t.mine.phone.before.map((point) => (
-            <li key={point}>{point}</li>
-          ))}
-        </ul>
-      </section>
+      <p className="hint">{t.mine.phone.closeEarly}</p>
     </>
   );
 }

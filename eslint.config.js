@@ -8,7 +8,15 @@ const noStorage = ['localStorage', 'sessionStorage', 'indexedDB'];
 const noNetwork = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'];
 
 export default defineConfig(
-  globalIgnores(['**/dist/**', '**/dist-*/**', '**/test-results/**', '**/playwright-report/**']),
+  globalIgnores([
+    '**/dist/**',
+    '**/dist-*/**',
+    '**/test-results/**',
+    '**/.wrangler/**',
+    '**/playwright-report/**',
+    // Archived mock-up sources, not part of the app.
+    'design/**',
+  ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
@@ -37,6 +45,26 @@ export default defineConfig(
       'no-restricted-globals': ['error', ...noNetwork, ...noStorage],
       'no-console': 'error',
     },
+  },
+  {
+    // The only requests the app makes of its own: the rounded totals of a new recap, and a
+    // locked copy of a recap when someone asks to open it on another device.
+    files: ['apps/web/src/share/numbers.ts', 'apps/web/src/share/link.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...noNetwork.filter((name) => name !== 'fetch'), ...noStorage],
+    },
+  },
+  {
+    // The one thing the app keeps on the device: finished recaps, counts only.
+    files: ['apps/web/src/saved.ts'],
+    rules: {
+      'no-restricted-globals': ['error', ...noNetwork, ...noStorage.filter((name) => name !== 'localStorage')],
+    },
+  },
+  {
+    // The server side keeps no logs.
+    files: ['apps/web/worker/**'],
+    rules: { 'no-console': 'error' },
   },
   {
     files: ['**/*.js'],

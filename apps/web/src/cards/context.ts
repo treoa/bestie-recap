@@ -17,8 +17,15 @@ export interface CardContext {
   names: { me: string; friend: string };
   t: Dictionary;
   demo: boolean;
-  /** Governs the screen and the exported image alike. */
-  showTopWord: boolean;
+  /** Words from the chat. Governs the screen and the exported image alike. */
+  showWords: boolean;
+  /** Whether the quiz page shows who it was. */
+  showAnswers: boolean;
+  /**
+   * The word was asked for but is kept covered, because the name is hidden or replaced and
+   * the word could be that name in another spelling or a pet form of it.
+   */
+  wordHeld: boolean;
 }
 
 export function friendDisplayName(real: string, choice: NameChoice, t: Dictionary): string {
@@ -36,14 +43,18 @@ export function createCardContext(input: {
   choice: NameChoice;
   t: Dictionary;
   demo: boolean;
-  showTopWord: boolean;
+  showWords: boolean;
+  showAnswers?: boolean;
 }): CardContext {
-  const { stats, me, friend, choice, t, demo, showTopWord } = input;
+  const { stats, me, friend, choice, t, demo, showWords, showAnswers = false } = input;
+  const wordHeld = showWords && choice.mode !== 'real';
   return {
     stats,
     names: { me, friend: friendDisplayName(friend, choice, t) },
     t,
     demo,
-    showTopWord,
+    showWords: showWords && !wordHeld,
+    showAnswers,
+    wordHeld,
   };
 }

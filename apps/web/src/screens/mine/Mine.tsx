@@ -1,23 +1,33 @@
-// A recap of your own chat: log in, pick a friend, read the year, log out. Everything
-// about the login lives in this component's memory and ends when it goes.
+// A recap of your own chats: log in, pick a friend, read the year, pick another, log out.
+// Everything about the login lives in this component's memory and ends when it goes.
 
+import { sharedNumbers } from '@bestie/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { storyPages } from '../../cards/pages.ts';
 import type { Recap } from '../../demo.ts';
 import type { Dictionary } from '../../i18n/dictionary.ts';
-import { GatewayError, type Friend, type SentCode } from '../../telegram/gateway.ts';
+import { keep } from '../../saved.ts';
+import { sendNumbers, sharing } from '../../share/numbers.ts';
+import {
+  GatewayError,
+  type Friend,
+  type SearchResult,
+  type SentCode,
+} from '../../telegram/gateway.ts';
 import { loadGateway } from '../../telegram/load.ts';
 import { readYear, type Progress } from '../../telegram/read-year.ts';
 import { Session, type Farewell } from '../../telegram/session.ts';
+import { Notices } from '../Notices.tsx';
 import { CodeStep } from './CodeStep.tsx';
 import { Frame, Trouble, type Problem } from './parts.tsx';
 import { PasswordStep } from './PasswordStep.tsx';
 import { PhoneStep } from './PhoneStep.tsx';
-import { PickerStep } from './PickerStep.tsx';
+import { PickerStep, type Counts } from './PickerStep.tsx';
 import { ReadingStep } from './ReadingStep.tsx';
 
 const YEAR = 2026;
 const IDLE_MS = 15 * 60 * 1000;
+const NO_COUNTS: Counts = { checked: 0, joinedOnly: 0, unreadable: 0 };
 
 type StopReason = 'noAccount' | 'emailSetup' | 'sessionLost' | 'idle';
 
@@ -27,18 +37,24 @@ type Step =
   | { at: 'password'; hint: string | null }
   | { at: 'picker' }
   | { at: 'reading'; friend: Friend; progress: Progress }
-  | { at: 'done'; recap: Recap; name: string; farewell: Farewell }
+  | { at: 'done'; recap: Recap; name: string; saved: boolean }
   | { at: 'leaving' }
   | { at: 'stopped'; reason: StopReason; farewell: Farewell };
 
 export default function Mine({
   t,
+  hidden,
   onExit,
+  onImport,
   onStory,
   onLogout,
 }: {
   t: Dictionary;
+  /** While a story is shown over this flow: it draws nothing and keeps the login. */
+  hidden: boolean;
   onExit: () => void;
+  /** To the road without a login, offered before anything is typed. */
+  onImport: () => void;
   onStory: (recap: Recap) => void;
   /** Called when a log out starts. This screen may be gone before it finishes. */
   onLogout: (farewell: Promise<Farewell>) => void;
@@ -47,6 +63,8 @@ export default function Mine({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [friends, setFriends] = useState<Friend[]>([]);
+  const [frequent, setFrequent] = useState<Friend[]>([]);
+  const [counts, setCounts] = useState(NO_COUNTS);
   const [listing, setListing] = useState(false);
   const [listFailed, setListFailed] = useState(false);
   const [listPausedUntil, setListPausedUntil] = useState(0);
@@ -54,6 +72,8 @@ export default function Mine({
   const reading = useRef<AbortController | null>(null);
   /** Goes up whenever we give up on what is in flight, so late answers are ignored. */
   const turn = useRef(0);
+  /** When you last did something, or Telegram last sent a page of the chat. */
+  const active = useRef(0);
 
   const current = () => (session.current ??= new Session(loadGateway));
 
@@ -69,6 +89,8 @@ export default function Mine({
     const left = session.current;
     session.current = null;
     setFriends([]);
+    setFrequent([]);
+    setCounts(NO_COUNTS);
     setListing(false);
     if (!left) return Promise.resolve('not-signed-in');
     const open = left.open;
@@ -122,6 +144,7 @@ export default function Mine({
     setStep({ at: 'picker' });
     setProblem(null);
     setFriends([]);
+    setCounts(NO_COUNTS);
     setListing(true);
     setListFailed(false);
     setListPausedUntil(0);
@@ -130,10 +153,19 @@ export default function Mine({
       gateway.onPause('chats', (seconds) => {
         if (still()) setListPausedUntil(Date.now() + seconds * 1000);
       });
-      for await (const batch of gateway.friends(new Date(YEAR, 0, 1).getTime())) {
+      // Only puts likely names on top. The list and the search work without it, so a
+      // failure is not worth a message.
+      void gateway
+        .frequent()
+        .then((people) => {
+          if (still()) setFrequent(people);
+        })
+        .catch(() => {});
+      for await (const step of gateway.friends(new Date(YEAR, 0, 1).getTime())) {
         if (!still()) return;
         setListPausedUntil(0);
-        setFriends((all) => [...all, ...batch]);
+        setFriends((all) => [...all, ...step.friends]);
+        setCounts(step);
       }
     } catch (error) {
       if (!still()) return;
@@ -143,6 +175,27 @@ export default function Mine({
       if (still()) setListing(false);
     }
   };
+
+  // The same function from one render to the next, or each batch of the listing would
+  // restart the pause before a search.
+  const search = useCallback(
+    async (query: string): Promise<SearchResult> => {
+      const started = turn.current;
+      try {
+        const gateway = await session.current?.gateway();
+        return (await gateway?.search(query)) ?? { friends: [], problem: null };
+      } catch (error) {
+        const problem = error instanceof GatewayError ? error : new GatewayError('network');
+        // Not if we have since moved on: a search answering during a log out must not
+        // take over the screen.
+        if (problem.failure === 'session-lost' && turn.current === started) {
+          await stop('sessionLost');
+        }
+        return { friends: [], problem };
+      }
+    },
+    [stop],
+  );
 
   const askPassword = async (still: () => boolean) => {
     const gateway = await current().gateway();
@@ -199,7 +252,11 @@ export default function Mine({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
         (progress) => {
-          if (still()) setStep({ at: 'reading', friend, progress });
+          if (!still()) return;
+          // A page is a sign of life. A pause longer than the limit still ends the login,
+          // as the first screen says it will.
+          active.current = Date.now();
+          setStep({ at: 'reading', friend, progress });
         },
         abort.signal,
       );
@@ -209,7 +266,6 @@ export default function Mine({
         setProblem({ failure: 'unknown', code: '', until: 0, emptyChat: friend.name });
         return;
       }
-      // Built before leaving, which forgets the name.
       const recap: Recap = {
         me: gateway.myName() || t.mine.you,
         friend: friend.firstName || friend.name,
@@ -217,10 +273,10 @@ export default function Mine({
         cards: storyPages(stats),
         demo: false,
       };
-      // The counts are all we need, so the login ends here, before any card is shown.
-      setStep({ at: 'leaving' });
-      const farewell = await leave();
-      setStep({ at: 'done', recap, name: friend.name, farewell });
+      // Once for each fresh count, never for a saved recap opened again.
+      if (sharing) sendNumbers(sharedNumbers(stats));
+      const saved = keep(recap);
+      setStep({ at: 'done', recap: { ...recap, kept: saved }, name: friend.name, saved });
     } catch (error) {
       if (!still()) return;
       setStep({ at: 'picker' });
@@ -246,18 +302,19 @@ export default function Mine({
     [leave],
   );
 
-  const waiting =
-    step.at === 'phone' || step.at === 'code' || step.at === 'password' || step.at === 'picker';
+  // Every step that can leave a login open: a read that has stopped arriving, and a story
+  // being looked at, included.
+  const idling = step.at !== 'leaving' && step.at !== 'stopped';
   useEffect(() => {
-    if (!waiting) return;
-    let active = Date.now();
+    if (!idling) return;
+    active.current = Date.now();
     // By the clock, not one long timer: a phone suspends timers while you are elsewhere.
     const check = () => {
-      if (session.current && Date.now() - active >= IDLE_MS) void stop('idle');
+      if (session.current && Date.now() - active.current >= IDLE_MS) void stop('idle');
     };
     const touch = () => {
       check();
-      active = Date.now();
+      active.current = Math.max(active.current, Date.now());
     };
     const timer = setInterval(check, 5_000);
     const inputs = ['pointerdown', 'keydown', 'input'] as const;
@@ -268,33 +325,39 @@ export default function Mine({
       for (const type of inputs) window.removeEventListener(type, touch, true);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [waiting, stop]);
+  }, [idling, stop]);
 
   // Closing the tab now could leave a session in the list of devices. A log out already
   // under way is App's to watch, since this screen may not be there for the end of it.
-  const atRisk =
-    step.at === 'password' ||
-    step.at === 'picker' ||
-    step.at === 'reading' ||
-    (step.at === 'code' && (busy || problem?.failure === 'network'));
+  // A password still owed is not yet a session, but it is a login half made.
+  const owing = step.at === 'password';
   useEffect(() => {
-    if (!atRisk) return;
+    // Asked when the tab closes, not when the screen was last drawn: a sign-in that got no
+    // answer stays in doubt on whichever step comes after it.
     const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
+      if (owing || session.current?.unsettled) event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => {
       window.removeEventListener('beforeunload', warn);
     };
-  }, [atRisk]);
+  }, [owing]);
 
   const cancelButton = (
     <button type="button" className="button secondary" onClick={() => void cancel()}>
       {t.mine.cancel}
     </button>
   );
+  const logOutButton = (
+    <button type="button" className="button secondary" onClick={() => void cancel()}>
+      {t.mine.logOut}
+    </button>
+  );
   const trouble = problem && <Trouble key={problem.until} t={t} problem={problem} />;
   const waitUntil = problem?.until ?? 0;
+
+  // Hooks above keep running: the idle timer and the warning on closing the page.
+  if (hidden) return null;
 
   switch (step.at) {
     case 'phone':
@@ -307,6 +370,11 @@ export default function Mine({
             waitUntil={waitUntil}
             onSubmit={(phone) => void sendCode(phone)}
           />
+          {!busy && (
+            <button type="button" className="link" onClick={onImport}>
+              {t.mine.phone.useFile}
+            </button>
+          )}
           {cancelButton}
         </Frame>
       );
@@ -354,13 +422,16 @@ export default function Mine({
           <PickerStep
             t={t}
             friends={friends}
+            frequent={frequent}
+            counts={counts}
             listing={listing}
             failed={listFailed}
             pausedUntil={listPausedUntil}
             onPick={(friend) => void pick(friend)}
             onRetry={() => void list()}
+            onSearch={search}
           />
-          {cancelButton}
+          {logOutButton}
         </Frame>
       );
     case 'reading':
@@ -386,18 +457,31 @@ export default function Mine({
               step.name,
             )}
           </p>
-          <p className={step.farewell === 'logout-failed' ? 'trouble' : 'hint'} role="status">
-            {step.farewell === 'logout-failed' ? t.mine.logoutFailed : t.mine.done.loggedOut}
+          <Notices t={t} saved={step.saved} />
+          <p className="hint" role="status">
+            {t.mine.done.stillIn}
           </p>
           <button
             type="button"
             className="button primary"
             onClick={() => {
+              // Back from the story lands on the list, ready for the next chat.
+              setStep({ at: 'picker' });
               onStory(step.recap);
             }}
           >
             {t.mine.done.show}
           </button>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setStep({ at: 'picker' });
+            }}
+          >
+            {t.mine.done.another}
+          </button>
+          {logOutButton}
         </Frame>
       );
     case 'stopped':

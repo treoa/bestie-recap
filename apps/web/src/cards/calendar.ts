@@ -3,12 +3,18 @@
 import { formatters } from '../i18n/format.ts';
 import type { CardContext } from './context.ts';
 import { text } from './svg.ts';
-import { BLACK, WHITE } from './theme.ts';
 
-const CELL = { width: 64, height: 48 };
+const CELL = { width: 44, height: 30 };
 
 /** `date` is YYYY-MM-DD. Weeks start on Monday, like the weekday chart. */
-export function calendar(ctx: CardContext, date: string, left: number, top: number): string {
+export function calendar(
+  ctx: CardContext,
+  date: string,
+  left: number,
+  top: number,
+  ink: string,
+  ring: string,
+): string {
   const f = formatters(ctx.t);
   const [year = 0, month = 1, chosen = 1] = date.split('-').map(Number);
   const offset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
@@ -18,13 +24,8 @@ export function calendar(ctx: CardContext, date: string, left: number, top: numb
     const slot = offset + day - 1;
     const x = left + (slot % 7) * CELL.width + CELL.width / 2;
     const y = top + Math.floor(slot / 7) * CELL.height + CELL.height / 2;
-    if (day === chosen) out += `<circle cx="${x}" cy="${y}" r="27" fill="${BLACK}"/>`;
-    out += text(x, y + 11, f.number(day), {
-      size: 30,
-      anchor: 'middle',
-      fill: day === chosen ? WHITE : BLACK,
-      decor: true,
-    });
+    if (day === chosen) out += `<circle cx="${x}" cy="${y}" r="19" fill="${ring}"/>`;
+    out += text(x, y + 8, f.number(day), { size: 22, anchor: 'middle', fill: ink, decor: true });
   }
   return out;
 }

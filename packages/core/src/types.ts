@@ -54,6 +54,31 @@ export interface ReplyTime {
   samples: number;
 }
 
+export interface DayCount {
+  date: string;
+  count: number;
+}
+
+export interface TopWord {
+  word: string;
+  count: number;
+  bySender: PerPerson<number>;
+  /** 12 entries, January first. */
+  byMonth: number[];
+}
+
+export interface WordCount {
+  word: string;
+  count: number;
+}
+
+/** Words written with three or more of one letter in a row, such as "emaaaa". */
+export interface Stretches {
+  count: number;
+  /** As typed, in lower case: the one drawn out furthest. */
+  longest: string | null;
+}
+
 export interface RecapStats {
   period: Period;
   timeZone: string;
@@ -66,8 +91,10 @@ export interface RecapStats {
   /** 24 entries, local hour. */
   byHour: number[];
   firstMessage: { timestamp: number; date: string; sender: Sender } | null;
+  /** Every local date with a message, in order. */
+  activeDays: DayCount[];
   /** Ties go to the earliest date. */
-  busiestDay: { date: string; count: number } | null;
+  busiestDay: DayCount | null;
   /** Consecutive local days with at least one message. Ties go to the earliest run. */
   longestStreak: { days: number; from: string; to: string } | null;
   /**
@@ -92,18 +119,41 @@ export interface RecapStats {
    * text-style symbol such as U+2764 is returned with U+FE0F so it draws in colour.
    */
   topEmojis: { overall: EmojiCount[]; me: EmojiCount[]; friend: EmojiCount[] };
+  /** Messages with a 😂 or 🤣 in them: the top-five lists can leave those out. */
+  laughs: PerPerson<number>;
   /** Lower case, ё folded to е. null when no word qualifies or words are switched off. */
-  topWord: { word: string; count: number } | null;
+  topWord: TopWord | null;
   /** Voice messages only: round videos and calls are not included. */
   voice: { count: PerPerson<number>; seconds: number };
   stickers: PerPerson<number>;
   photos: PerPerson<number>;
+  /**
+   * Each one's five most used words. Capitals and stretched spellings count as one word.
+   * These, like every word below, are empty when words are switched off.
+   */
+  words: PerPerson<WordCount[]>;
+  /** The word one of them said most, 5 times or more, that the other never did. */
+  ownWord: PerPerson<WordCount | null>;
+  /** How each spells laughing most. Laughter is left out of the words above. */
+  laughWord: PerPerson<WordCount | null>;
+  stretches: PerPerson<Stretches>;
+  /** Messages all in capitals, with three letters or more. */
+  shouts: PerPerson<number>;
+  /** Messages with a question mark, one inside a link aside. */
+  questions: PerPerson<number>;
+  /** Messages sent from 00:00 to 04:59 local. */
+  night: PerPerson<number>;
+  /** The most messages one sent in a row, within one conversation. */
+  inARow: PerPerson<number>;
+  /** The longest wait between two messages of the period, and who ended it. */
+  silence: { hours: number; date: string; brokenBy: Sender } | null;
 }
 
 /** Story cards in the order they are shown. Core decides which have enough data. */
 export type CardId =
   | 'firstMessage'
   | 'totals'
+  | 'days'
   | 'months'
   | 'busiestDay'
   | 'streak'
@@ -111,8 +161,14 @@ export type CardId =
   | 'latestNight'
   | 'starters'
   | 'replyTime'
+  | 'silence'
+  | 'quiz'
+  | 'versus'
+  | 'habits'
   | 'emojis'
   | 'topWord'
+  | 'words'
+  | 'stretch'
   | 'voice'
   | 'media';
 

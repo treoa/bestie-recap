@@ -1,71 +1,174 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { NameChoice } from './cards/context.ts';
 import { buildDemoRecap, type Recap } from './demo.ts';
 import { en as t } from './i18n/en.ts';
-import { End } from './screens/End.tsx';
+import { End, type Source } from './screens/End.tsx';
+import { Import } from './screens/Import.tsx';
 import { Intro } from './screens/Intro.tsx';
 import { NotConfigured } from './screens/NotConfigured.tsx';
+import { Opening } from './screens/Opening.tsx';
+import { Safe } from './screens/Safe.tsx';
+import { SavedList } from './screens/SavedList.tsx';
 import { Story } from './screens/Story.tsx';
+import { isLink } from './share/link.ts';
 import { configured } from './telegram/config.ts';
 import type { Farewell } from './telegram/session.ts';
 
 // Loaded on demand: the demo needs none of the login code.
 const Mine = lazy(() => import('./screens/mine/Mine.tsx'));
 
-type Screen = 'intro' | 'mine' | 'not-set-up' | 'story' | 'end' | 'failed';
+type Screen =
+  | 'intro'
+  | 'mine'
+  | 'import'
+  | 'saved'
+  | 'opening'
+  | 'not-set-up'
+  | 'story'
+  | 'end'
+  | 'failed';
 
 const REAL_NAME: NameChoice = { mode: 'real', nickname: '' };
 
-/** One history entry stands for "somewhere past the intro", so Back returns to it. */
-const pastIntro = () => (history.state as { inside?: boolean } | null)?.inside === true;
+/**
+ * How far past the intro the current history entry is. One step is a screen of its own
+ * (or the demo), two is a story opened from such a screen, so Back returns to it.
+ */
+const depth = () => (history.state as { depth?: number } | null)?.depth ?? 0;
 
-// All state lives here, in memory. A reload forgets everything, which is the point.
+// All state lives here, in memory. A reload forgets the login; finished recaps of real
+// chats are also kept on the device (saved.ts).
 export function App() {
   const [screen, setScreen] = useState<Screen>('intro');
   const [recap, setRecap] = useState<Recap | null>(null);
+  const [source, setSource] = useState<Source>('demo');
   const [index, setIndex] = useState(0);
   const [choice, setChoice] = useState(REAL_NAME);
-  const [showTopWord, setShowTopWord] = useState(false);
-  /** Whether the last finished story was the demo, for what the End screen says. */
-  const [endedDemo, setEndedDemo] = useState(true);
+  const [showWords, setShowWords] = useState(false);
+  const [showAnswers, setShowAnswers] = useState(false);
+  /** The login flow stays mounted behind a story, so that the login outlives it. */
+  const [mineOpen, setMineOpen] = useState(false);
   const [stuck, setStuck] = useState(false);
   /** Log outs not finished yet. Back can leave the login screen while one is running. */
   const [loggingOut, setLoggingOut] = useState(0);
+  /** A login not yet ended: what the end screen may say depends on it. */
+  const [loggedIn, setLoggedIn] = useState(false);
+  /** The link this page was opened with, or was just given, without its '#'. */
+  const [link, setLink] = useState('');
+  /** Set once what the page was opened with has been looked at. */
+  const looked = useRef(false);
+  /** The screen one step past the intro. */
+  const base = useRef<Screen>('intro');
+  /** Set while a story of a real chat is in hand, two steps past the intro. */
+  const hasStory = useRef(false);
+  /** Set from asking the browser to step back until it has. */
+  const moving = useRef(false);
+  /** The intro was asked for while the browser was still on its way somewhere short of it. */
+  const homeward = useRef(false);
 
   const showIntro = useCallback(() => {
-    // A recap of a real chat does not outlive the visit to it.
+    // A recap of a real chat leaves the page's memory with the visit to it.
     setRecap((kept) => (kept?.demo ? kept : null));
+    hasStory.current = false;
+    // Unmounting the login flow is what logs out.
+    setMineOpen(false);
     setScreen('intro');
   }, []);
 
+  // The browser steps back some time after it is asked. Asking again before then could step
+  // past the intro and off the site.
+  const stepBack = useCallback(
+    (steps: number) => {
+      if (steps <= 0) showIntro();
+      else if (!moving.current) {
+        moving.current = true;
+        history.go(-steps);
+      }
+    },
+    [showIntro],
+  );
+
   useEffect(() => {
-    window.addEventListener('popstate', showIntro);
-    return () => {
-      window.removeEventListener('popstate', showIntro);
+    const given = () => {
+      if (!isLink(location.hash)) return;
+      const arrived = location.hash.slice(1);
+      // Out of the address bar, so that it is not copied by accident. The browser's own
+      // history may still hold the address it arrived with.
+      history.replaceState(null, '', location.pathname + location.search);
+      history.pushState({ depth: 1 }, '');
+      base.current = 'opening';
+      setLink(arrived);
+      setScreen('opening');
     };
-  }, [showIntro]);
+    if (!looked.current) {
+      looked.current = true;
+      // A reload keeps the history entry's state but none of ours.
+      if (depth() > 0) history.replaceState(null, '');
+      given();
+    }
+    const moved = () => {
+      moving.current = false;
+      const at = depth();
+      const onward = homeward.current && at > 0;
+      homeward.current = false;
+      if (onward) stepBack(at);
+      else if (at === 0) showIntro();
+      else if (at === 1) {
+        if (base.current === 'mine') setMineOpen(true);
+        setScreen(base.current);
+      } else if (hasStory.current) setScreen('story');
+      // Forward to a story since forgotten: step back again, so that the intro is never
+      // drawn over a login flow that is still there, with no way to log out of it.
+      else stepBack(1);
+    };
+    window.addEventListener('popstate', moved);
+    // A link pasted over an open page changes only the part after '#'.
+    window.addEventListener('hashchange', given);
+    return () => {
+      window.removeEventListener('popstate', moved);
+      window.removeEventListener('hashchange', given);
+    };
+  }, [showIntro, stepBack]);
 
   const enter = (next: Screen) => {
-    if (!pastIntro()) history.pushState({ inside: true }, '');
+    base.current = next;
+    if (depth() === 0) history.pushState({ depth: 1 }, '');
     setScreen(next);
   };
 
-  const home = () => {
-    if (pastIntro()) history.back();
-    else showIntro();
+  /** One step back: out of a story, or from a screen to the intro. */
+  const back = () => {
+    stepBack(Math.min(depth(), 1));
   };
 
-  const openStory = (of: Recap) => {
+  const home = () => {
+    // A step already under way may be a shorter one, so the rest of the way follows it.
+    if (moving.current) homeward.current = true;
+    else stepBack(depth());
+  };
+
+  const openStory = (of: Recap, from: Source) => {
     setRecap(of);
+    setSource(from);
     setIndex(0);
     setChoice(REAL_NAME);
-    setShowTopWord(false);
-    enter('story');
+    setShowWords(false);
+    setShowAnswers(false);
+    // The demo sits right past the intro. A story of a real chat sits past its own screen.
+    if (from === 'demo') enter('story');
+    else {
+      hasStory.current = true;
+      if (from === 'login') setLoggedIn(true);
+      // Back from a linked story goes to the list it is now in, if it was saved.
+      if (from === 'link') base.current = of.kept ? 'saved' : 'opening';
+      if (depth() < 2) history.pushState({ depth: 2 }, '');
+      setScreen('story');
+    }
   };
 
   const startDemo = () => {
     try {
-      openStory(recap?.demo ? recap : buildDemoRecap());
+      openStory(recap?.demo ? recap : buildDemoRecap(), 'demo');
     } catch {
       // Nothing is logged: in real mode an error could carry chat content.
       setScreen('failed');
@@ -73,6 +176,7 @@ export function App() {
   };
 
   const watchLogout = useCallback((farewell: Promise<Farewell>) => {
+    setLoggedIn(false);
     setLoggingOut((n) => n + 1);
     void farewell.then((how) => {
       setLoggingOut((n) => n - 1);
@@ -91,57 +195,7 @@ export function App() {
     };
   }, [loggingOut]);
 
-  if (screen === 'mine') {
-    return (
-      <Suspense fallback={<main className="page">{t.mine.working}</main>}>
-        <Mine t={t} onExit={home} onStory={openStory} onLogout={watchLogout} />
-      </Suspense>
-    );
-  }
-  if (screen === 'story' && recap) {
-    return (
-      <Story
-        t={t}
-        recap={recap}
-        index={index}
-        choice={choice}
-        showTopWord={showTopWord}
-        onIndex={setIndex}
-        onChoice={setChoice}
-        onShowTopWord={setShowTopWord}
-        onClose={home}
-        onFinish={() => {
-          setEndedDemo(recap.demo);
-          // The end of a real recap clears it, as the End screen says.
-          if (!recap.demo) setRecap(null);
-          setScreen('end');
-        }}
-      />
-    );
-  }
-  if (screen === 'end') {
-    return (
-      <End
-        t={t}
-        demo={endedDemo}
-        stuck={stuck}
-        onAgain={() => {
-          setIndex(0);
-          setScreen('story');
-        }}
-        onHome={home}
-      />
-    );
-  }
-  if (screen === 'not-set-up') return <NotConfigured t={t} onDemo={startDemo} onBack={home} />;
-  if (screen === 'failed') {
-    return (
-      <main className="page">
-        <p role="alert">{t.failed}</p>
-      </main>
-    );
-  }
-  return (
+  const intro = (
     <Intro
       t={t}
       warning={stuck ? t.mine.logoutFailed : null}
@@ -149,8 +203,178 @@ export function App() {
       onDemo={startDemo}
       onMakeMine={() => {
         setStuck(false);
-        enter(configured ? 'mine' : 'not-set-up');
+        if (!configured) {
+          enter('not-set-up');
+          return;
+        }
+        setMineOpen(true);
+        enter('mine');
+      }}
+      onSaved={() => {
+        enter('saved');
       }}
     />
+  );
+
+  // For a part that could not be drawn or fetched. A login must not be lost from sight here:
+  // a reload would drop it without logging out, so while one may be open only that is offered.
+  const broken = (open: boolean) => (
+    <main className="page">
+      <p role="alert">{t.broken}</p>
+      {stuck && (
+        <p className="trouble" role="alert">
+          {t.mine.logoutFailed}
+        </p>
+      )}
+      {loggingOut > 0 && (
+        <p className="hint" role="status">
+          {t.mine.loggingOut}
+        </p>
+      )}
+      {open ? (
+        <button type="button" className="button primary" onClick={home}>
+          {t.mine.logOut}
+        </button>
+      ) : (
+        loggingOut === 0 && (
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => {
+              location.reload();
+            }}
+          >
+            {t.reload}
+          </button>
+        )
+      )}
+    </main>
+  );
+
+  const page = () => {
+    if (screen === 'story' && recap) {
+      return (
+        <Story
+          t={t}
+          recap={recap}
+          index={index}
+          choice={choice}
+          showWords={showWords}
+          showAnswers={showAnswers}
+          onShowAnswers={setShowAnswers}
+          onIndex={setIndex}
+          onChoice={setChoice}
+          onShowWords={setShowWords}
+          onClose={back}
+          onFinish={() => {
+            setScreen('end');
+          }}
+        />
+      );
+    }
+    if (screen === 'end') {
+      return (
+        <End
+          t={t}
+          source={source}
+          recap={recap?.demo ? null : recap}
+          link={source === 'link' ? link : undefined}
+          stuck={stuck}
+          saved={recap?.kept !== false}
+          loggedIn={loggedIn}
+          loggingOut={loggingOut > 0}
+          onAgain={() => {
+            setIndex(0);
+            setScreen('story');
+          }}
+          onBack={back}
+          onHome={home}
+        />
+      );
+    }
+    if (screen === 'import') {
+      return (
+        <Import
+          t={t}
+          stuck={stuck}
+          loggingOut={loggingOut > 0}
+          onStory={(of) => {
+            openStory(of, 'file');
+          }}
+          onBack={back}
+        />
+      );
+    }
+    if (screen === 'saved') {
+      return (
+        <SavedList
+          t={t}
+          stuck={stuck}
+          loggingOut={loggingOut > 0}
+          onStory={(of) => {
+            openStory(of, 'saved');
+          }}
+          onBack={back}
+        />
+      );
+    }
+    if (screen === 'opening') {
+      return (
+        <Opening
+          key={link}
+          t={t}
+          link={link}
+          stuck={stuck}
+          loggingOut={loggingOut > 0}
+          onStory={(of) => {
+            openStory(of, 'link');
+          }}
+          onBack={back}
+        />
+      );
+    }
+    if (screen === 'not-set-up') return <NotConfigured t={t} onDemo={startDemo} onBack={back} />;
+    if (screen === 'failed') {
+      return (
+        <main className="page">
+          <p role="alert">{t.failed}</p>
+        </main>
+      );
+    }
+    return intro;
+  };
+
+  return (
+    <>
+      {mineOpen && (
+        // The login code is fetched when first asked for, which a newer deploy can break.
+        <Safe fallback={screen === 'mine' ? broken(false) : null}>
+          <Suspense
+            fallback={screen === 'mine' ? <main className="page">{t.mine.working}</main> : null}
+          >
+            <Mine
+              t={t}
+              hidden={screen !== 'mine'}
+              onExit={home}
+              onImport={() => {
+                // Closing the flow logs out, should a sign-in that got no answer have
+                // gone through.
+                setMineOpen(false);
+                enter('import');
+              }}
+              onStory={(of) => {
+                openStory(of, 'login');
+              }}
+              onLogout={watchLogout}
+            />
+          </Suspense>
+        </Safe>
+      )}
+      {screen !== 'mine' && (
+        <Safe key={screen} fallback={broken(mineOpen)}>
+          {page()}
+        </Safe>
+      )}
+    </>
   );
 }

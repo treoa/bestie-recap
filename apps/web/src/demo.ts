@@ -9,6 +9,8 @@ export interface Recap {
   cards: StoryPage[];
   /** Invented chat: stamped on the cards, the file names and the screens. */
   demo: boolean;
+  /** False when the browser would not save it. */
+  kept?: boolean;
 }
 
 /** The demo goes through the same core code as a real chat will. */

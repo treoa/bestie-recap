@@ -42,6 +42,27 @@ const LINES: Record<string, [emojis: string[], words: string[]]> = {
   'это гениально 😂': [['😂'], ['гениально']],
   'давай завтра ✨': [['✨'], ['завтра']],
   'are you still up?? 👀': [['👀'], []],
+  // Each one's own lines. A drawn out word is listed here as the word it came from.
+  'DANAAAAAA look': [[], ['dana', 'look']],
+  'omg bestie 🫠': [['🫠'], ['omg', 'bestie']],
+  'NOOOOO WAY': [[], ['way']],
+  'hahaha ok bestie': [[], ['bestie']],
+  AIDAAAAAAAA: [[], ['aida']],
+  'yesssss ✨': [['✨'], []],
+  'ахахах это шедевр': [[], ['шедевр']],
+  'пожалуйста 🥺': [['🥺'], ['пожалуйста']],
+};
+
+// Also read by hand, for the lines that have them: a typed laugh, a drawn out spelling with
+// the length of its longest run of one letter and the word behind it, and a line all in
+// capitals.
+const MARKS: Record<string, { laugh?: string; drawn?: [string, number, string]; shout?: true }> = {
+  'DANAAAAAA look': { drawn: ['danaaaaaa', 6, 'dana'] },
+  'NOOOOO WAY': { drawn: ['nooooo', 5, 'no'], shout: true },
+  'hahaha ok bestie': { laugh: 'hahaha' },
+  AIDAAAAAAAA: { drawn: ['aidaaaaaaaa', 8, 'aida'], shout: true },
+  'yesssss ✨': { drawn: ['yesssss', 5, 'yes'] },
+  'ахахах это шедевр': { laugh: 'ахахах' },
 };
 
 const SENDERS: Sender[] = ['me', 'friend'];
@@ -61,6 +82,11 @@ function tally(items: string[]): [string, number][] {
   const distinct = [...new Set(items)];
   return distinct.map((item) => [item, items.filter((other) => other === item).length]);
 }
+
+const mostFirst = (items: string[]) =>
+  tally(items)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .map(([word, count]) => ({ word, count }));
 
 const bare = (emoji: string): string => emoji.replaceAll('\uFE0F', '');
 
@@ -138,11 +164,81 @@ export function referenceRecap(messages: Message[], from: string, to: string): R
   const topWord = tally(counted.flatMap((message) => read(message)[1])).sort(
     (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1),
   )[0];
+  const saidTop = (test: (message: Message) => boolean) =>
+    counted.filter(test).flatMap((m) => read(m)[1].filter((word) => word === topWord?.[0])).length;
+  const activeDays = tally(counted.map(dateOf))
+    .map(([date, sent]) => ({ date, count: sent }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   const ofKind = (kind: Message['kind']) =>
     per((sender) => count((m) => m.kind === kind && m.sender === sender));
 
+  const of = (sender: Sender) => counted.filter((message) => message.sender === sender);
+  const wordsOf = (sender: Sender) => of(sender).flatMap((message) => read(message)[1]);
+  const marksOf = (sender: Sender) => of(sender).map((message) => MARKS[message.text ?? ''] ?? {});
+  const other = (sender: Sender): Sender => (sender === 'me' ? 'friend' : 'me');
+
+  const inARow: PerPerson<number> = { me: 0, friend: 0 };
+  for (const talk of conversations) {
+    let row: Sender[] = [];
+    for (const { sender } of talk.filter(inPeriod)) {
+      row = row[0] === sender ? [...row, sender] : [sender];
+      inARow[sender] = Math.max(inARow[sender], row.length);
+    }
+  }
+
+  const gaps = counted.slice(1).map((message, index) => ({
+    message,
+    length: message.timestamp - (counted[index]?.timestamp ?? message.timestamp),
+  }));
+  // A stable sort keeps the earliest of two equal silences in front.
+  const quiet = gaps.sort((a, b) => b.length - a.length)[0];
+
+  const allWords = SENDERS.flatMap(wordsOf);
+  const allDrawn = SENDERS.flatMap(marksOf).flatMap((mark) => (mark.drawn ? [mark.drawn] : []));
+  // A content word is already counted under its own spelling; "no" and "yes" are not words
+  // here, so for them only the drawn out ones show how often they came up.
+  const family = (base: string) =>
+    Math.max(
+      allWords.filter((word) => word === base).length,
+      allDrawn.filter((drawn) => drawn[2] === base).length,
+    );
+
   return {
+    words: per((sender) =>
+      mostFirst(wordsOf(sender))
+        .filter(({ count }) => count >= 3)
+        .slice(0, 5),
+    ),
+    ownWord: per(
+      (sender) =>
+        mostFirst(wordsOf(sender)).find(
+          ({ word, count }) => count >= 5 && !wordsOf(other(sender)).includes(word),
+        ) ?? null,
+    ),
+    laughWord: per(
+      (sender) =>
+        mostFirst(marksOf(sender).flatMap((mark) => mark.laugh ?? [])).find(
+          ({ count }) => count >= 3,
+        ) ?? null,
+    ),
+    stretches: per((sender) => {
+      const drawn = marksOf(sender).flatMap((mark) => (mark.drawn ? [mark.drawn] : []));
+      const longest = drawn.filter((d) => family(d[2]) >= 3).sort((a, b) => b[1] - a[1])[0];
+      return { count: drawn.length, longest: longest?.[0] ?? null };
+    }),
+    shouts: per((sender) => marksOf(sender).filter((mark) => mark.shout).length),
+    questions: per((sender) => of(sender).filter((m) => m.text?.includes('?')).length),
+    night: per((sender) => nightly.filter((message) => message.sender === sender).length),
+    inARow,
+    silence:
+      quiet && quiet.length > 0
+        ? {
+            hours: Math.floor(quiet.length / 3_600_000),
+            date: dateOf(quiet.message),
+            brokenBy: quiet.message.sender,
+          }
+        : null,
     period: { from, to },
     timeZone: 'Asia/Almaty',
     total: counted.length,
@@ -156,6 +252,7 @@ export function referenceRecap(messages: Message[], from: string, to: string): R
     firstMessage: first
       ? { timestamp: first.timestamp, date: dateOf(first), sender: first.sender }
       : null,
+    activeDays,
     busiestDay,
     longestStreak,
     conversations: {
@@ -176,7 +273,22 @@ export function referenceRecap(messages: Message[], from: string, to: string): R
       me: topFive(emojisOf(['me'])),
       friend: topFive(emojisOf(['friend'])),
     },
-    topWord: topWord ? { word: topWord[0], count: topWord[1] } : null,
+    laughs: per(
+      (sender) =>
+        counted.filter(
+          (m) => m.sender === sender && read(m)[0].some((e) => e === '😂' || e === '🤣'),
+        ).length,
+    ),
+    topWord: topWord && topWord[1] >= 3
+      ? {
+          word: topWord[0],
+          count: topWord[1],
+          bySender: per((sender) => saidTop((m) => m.sender === sender)),
+          byMonth: Array.from({ length: 12 }, (_, month) =>
+            saidTop((m) => local(m).getUTCMonth() === month),
+          ),
+        }
+      : null,
     voice: {
       count: ofKind('voice'),
       seconds: counted

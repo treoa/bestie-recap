@@ -5,6 +5,7 @@ import {
   NOTHING_STORED,
   card,
   goToTopWord,
+  wordsButton,
   next,
   pngSize,
   saveImage,
@@ -23,7 +24,7 @@ async function useEverything(page: Page) {
   await page.getByLabel('Nickname', { exact: true }).fill('Sunshine');
   await page.getByRole('button', { name: 'Done' }).click();
   await goToTopWord(page);
-  await page.getByRole('checkbox').check();
+  await wordsButton(page).click();
   await settled(page);
   expect(pngSize((await saveImage(page)).bytes)).toEqual({ width: 1080, height: 1920 });
   while ((await card(page).count()) > 0) {
@@ -92,6 +93,7 @@ test('the policy is in the page and nothing the demo does violates it', async ({
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
     "img-src 'self' data: blob:",
+    "font-src 'self'",
     "connect-src 'self' wss://pluto.web.telegram.org wss://venus.web.telegram.org wss://aurora.web.telegram.org wss://vesta.web.telegram.org wss://flora.web.telegram.org",
     "base-uri 'none'",
     "form-action 'none'",

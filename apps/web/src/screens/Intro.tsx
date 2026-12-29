@@ -1,4 +1,6 @@
 import type { Dictionary } from '../i18n/dictionary.ts';
+import { listSaved } from '../saved.ts';
+import { sharing } from '../share/numbers.ts';
 import { heroImage } from './art.ts';
 import { useFocusOnMount } from './useFocusOnMount.ts';
 
@@ -8,14 +10,18 @@ export function Intro({
   status,
   onDemo,
   onMakeMine,
+  onSaved,
 }: {
   t: Dictionary;
   warning: string | null;
   status: string | null;
   onDemo: () => void;
   onMakeMine: () => void;
+  onSaved: () => void;
 }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
+  const { chat, noServer, totals, logout, saved } = t.intro.privacy;
+  const kept = listSaved().length;
   return (
     <main className="page">
       <img className="hero" src={heroImage} alt="" width={1080} height={520} />
@@ -41,11 +47,16 @@ export function Intro({
         <button type="button" className="button secondary" onClick={onMakeMine}>
           {t.intro.makeMine}
         </button>
+        {kept > 0 && (
+          <button type="button" className="button secondary" onClick={onSaved}>
+            {t.intro.myRecaps(kept)}
+          </button>
+        )}
       </div>
       <section className="panel" aria-labelledby="privacy-title">
         <h2 id="privacy-title">{t.intro.privacyTitle}</h2>
         <ul>
-          {t.intro.privacy.map((point) => (
+          {[chat, sharing ? totals : noServer, logout, saved].map((point) => (
             <li key={point}>{point}</li>
           ))}
         </ul>

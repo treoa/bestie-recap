@@ -1,22 +1,41 @@
-// Cards built around one big moment: first message, totals, biggest day, streak, late night.
+// Pages built around one big moment: first message, totals, biggest day, streak, late night.
 
 import { formatters } from '../i18n/format.ts';
-import { arrow, bubble, burst, cloud, halftone, moon, mountains, sparkle, stars } from './art.ts';
+import { arrow, box, fade, print, rule, wedge } from './art.ts';
 import { calendar } from './calendar.ts';
 import type { CardContext } from './context.ts';
-import { POSTER, frame, heroName, line, sideWord, title, yearOf } from './frame.ts';
+import { BOTTOM, POSTER, frame, head, heroName, line, sideWord, yearOf } from './frame.ts';
+import { addDays, heatScale, weekdayOf } from './heat.ts';
 import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
-import { CONTENT_WIDTH, MARGIN, WIDTH, round } from './svg.ts';
-import { BLACK, ORANGE, PAPER, WHITE, YELLOW, themes } from './theme.ts';
+import { MARGIN, text } from './svg.ts';
+import { BLACK, ORANGE, WHITE, themes } from './theme.ts';
 
-const RIGHT = POSTER.x + POSTER.width;
-const FLOOR = POSTER.y + POSTER.height;
+/** Left aligned lines on the flat ground under a print. */
+const under = (y: number, value: string, size: number, weight: number, fill: string) =>
+  text(MARGIN, y, value, { size, weight, fill, maxWidth: 500 });
+
+/** A flat ground on top and below, with the print melting out of it in between. */
+function ground(field: string, art: string, foot: number): string {
+  const { x, y, width } = POSTER;
+  return (
+    art +
+    box(x, y, width, 500 - y, field) +
+    fade('down', field, x, 499, width, 170) +
+    fade('up', field, x, foot - 150, width, 151, true) +
+    box(x, foot, width, BOTTOM - foot, field)
+  );
+}
+
+const monthOf = (ctx: CardContext, date: string) =>
+  formatters(ctx.t).monthName(Number(date.slice(5, 7)) - 1);
 
 function firstMessageModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const first = need(ctx.stats.firstMessage, 'a first message');
   return {
     name: ctx.names[first.sender],
+    day: f.number(Number(first.date.slice(8))),
+    month: monthOf(ctx, first.date),
     date: f.dayMonth(first.date),
     time: f.clock(first.timestamp, ctx.stats.timeZone),
     year: yearOf(ctx),
@@ -25,25 +44,30 @@ function firstMessageModel(ctx: CardContext) {
 
 export const firstMessage: Card = {
   svg: (ctx) => {
-    const theme = themes.sky;
+    const theme = themes.paper;
     const m = firstMessageModel(ctx);
     const t = ctx.t.card.firstMessage;
+    const { date } = need(ctx.stats.firstMessage, 'a first message');
     return frame(
       ctx,
-      theme,
       'firstMessage',
+      theme,
       [
-        cloud(230, 1540, 300, '#8fc2ee', 3),
-        mountains(POSTER.x, RIGHT, FLOOR, 360, 5, '#0a3d73', WHITE),
-        mountains(POSTER.x, RIGHT, FLOOR, 190, 9, BLACK),
-        cloud(870, 1640, 380, WHITE, 8),
-        burst(850, 540, 120, YELLOW, -100),
-        title(theme, t.kicker(m.year)),
-        line(700, m.date, 140, theme.ink, 900),
-        line(800, t.at(m.time), 64, theme.soft),
-        heroName(1030, m.name, 112, theme.accent),
-        line(1120, t.sent(m.year), 56, theme.ink),
-        bubble(330, 1180, 420, 150, WHITE, ORANGE, 'left'),
+        sideWord(m.month, '#e2ded9'),
+        head(theme, { title: t.title }),
+        wedge(300, 620, 214, 560, 14, ORANGE),
+        wedge(282, 690, 190, 690, 14, BLACK),
+        wedge(780, 620, 866, 560, 14, BLACK),
+        wedge(798, 690, 890, 690, 14, ORANGE),
+        line(860, m.day, 420, theme.accent, 900),
+        line(990, m.month.toLowerCase(), 110, theme.ink, 700),
+        heroName(1190, m.name, 112, theme.ink),
+        line(1270, t.sent(m.year), 48, theme.ink, 400),
+        line(1350, t.at(m.time), 64, theme.ink),
+        arrow(150, 1600, 46, ORANGE),
+        arrow(204, 1546, 46, ORANGE, 0.7),
+        arrow(258, 1492, 46, ORANGE, 0.4),
+        calendar(ctx, date, 640, 1500, BLACK, ORANGE),
       ].join(''),
     );
   },
@@ -67,26 +91,26 @@ function totalsModel(ctx: CardContext) {
 
 export const totals: Card = {
   svg: (ctx) => {
-    const theme = themes.paper;
+    const theme = themes.orange;
     const m = totalsModel(ctx);
     const t = ctx.t.card.totals;
     const { bySender } = ctx.stats;
     return frame(
       ctx,
-      theme,
       'totals',
+      theme,
       [
-        title(theme, t.kicker),
-        burst(880, 520, 120, ORANGE, -80),
+        sideWord(yearOf(ctx), '#d9530a'),
+        head(theme, { title: t.title }),
         line(760, m.total, 300, theme.accent, 900),
-        line(870, m.unit, 84, theme.ink, 900),
-        line(940, t.between, 48, theme.soft),
-        splitBar(ctx, theme, 1030, bySender.me, bySender.friend),
-        legendRow(theme, 1260, theme.me, m.me.name, m.me.value),
-        legendRow(theme, 1360, theme.friend, m.friend.name, m.friend.value),
-        halftone(600, 1430, 14, 9, 30, BLACK),
-        bubble(190, 1440, 290, 120, ORANGE, WHITE, 'left'),
-        bubble(560, 1500, 270, 110, BLACK, PAPER, 'right'),
+        line(880, m.unit, 96, theme.ink, 900),
+        line(950, t.between, 48, theme.soft, 400),
+        splitBar(ctx, theme, 1040, bySender.me, bySender.friend),
+        legendRow(theme, 1280, theme.me, m.me.name, m.me.value),
+        legendRow(theme, 1380, theme.friend, m.friend.name, m.friend.value),
+        // A year of messages, as one wave of them.
+        print('wave', POSTER.x, 1430, POSTER.width, BOTTOM - 1430),
+        fade('down', theme.field, POSTER.x, 1429, POSTER.width, 80),
       ].join(''),
     );
   },
@@ -107,6 +131,7 @@ function busiestModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const day = need(ctx.stats.busiestDay, 'a busiest day');
   return {
+    iso: day.date,
     count: day.count,
     value: f.number(day.count),
     date: f.dayMonth(day.date),
@@ -121,25 +146,33 @@ export const busiestDay: Card = {
     const f = formatters(ctx.t);
     const m = busiestModel(ctx);
     const t = ctx.t.card.busiestDay;
-    const day = need(ctx.stats.busiestDay, 'a busiest day');
     return frame(
       ctx,
-      theme,
       'busiestDay',
+      theme,
       [
-        sideWord(f.monthName(Number(day.date.slice(5, 7)) - 1), '#dc4f05'),
-        title(theme, t.kicker),
-        burst(170, 760, 120, WHITE, 140),
-        burst(900, 760, 130, BLACK, -70),
-        line(570, m.weekday, 76, theme.accent, 900),
-        line(700, m.date, 130, theme.ink, 900),
-        calendar(ctx, day.date, 316, 760),
-        line(1310, m.value, 300, theme.accent, 900),
-        line(1420, t.inOneDay(m.count), 60, theme.ink, 900),
+        ground(theme.field, print('flames', 60, 500), 1520),
+        head(theme, {
+          title: m.weekday,
+          figure: m.value,
+          caption: t.inOneDay(m.count),
+          note: m.date.toLowerCase(),
+        }),
+        wedge(352, 700, 366, 624, 13, WHITE),
+        wedge(378, 724, 434, 670, 15, BLACK),
+        wedge(394, 758, 470, 740, 13, WHITE),
+        arrow(150, 900, 46, WHITE),
+        arrow(204, 846, 46, WHITE, 0.75),
+        arrow(258, 792, 46, WHITE, 0.45),
+        sideWord(monthOf(ctx, m.iso), WHITE),
+        rule(WHITE),
         // Below one percent the figure rounds to nothing worth saying.
-        m.share >= 0.01 ? line(1520, t.shareOfYear(f.percent(m.share)), 52, theme.soft) : '',
-        arrow(880, 1560, 60, BLACK),
-        halftone(POSTER.x, 1540, 20, 6, 28, BLACK),
+        m.share >= 0.01
+          ? under(1586, t.shareOfYear(f.percent(m.share)), 48, 700, theme.ink) +
+            under(1644, t.fire, 40, 400, theme.ink) +
+            box(MARGIN, 1666, 390, 3, BLACK)
+          : '',
+        calendar(ctx, m.iso, 640, 1500, BLACK, WHITE),
       ].join(''),
     );
   },
@@ -154,6 +187,7 @@ function streakModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const streak = need(ctx.stats.longestStreak, 'a streak');
   return {
+    iso: streak.from,
     days: streak.days,
     value: f.number(streak.days),
     from: f.dayMonth(streak.from),
@@ -161,44 +195,53 @@ function streakModel(ctx: CardContext) {
   };
 }
 
-/** One dot for every day of the streak, so its length can be seen as well as read. */
-function tally(days: number): string {
-  const count = Math.min(days, 366);
-  const box = { top: 940, width: CONTENT_WIDTH, height: 590 };
-  const columns = Math.min(count, Math.max(7, Math.ceil(Math.sqrt((count * box.width) / box.height))));
-  const rows = Math.ceil(count / columns);
-  const cell = Math.min(box.width / columns, box.height / rows, 120);
-  const left = WIDTH / 2 - (cell * columns) / 2;
-  const top = box.top + (box.height - cell * rows) / 2;
+/** The streak's own days as a small calendar, a week to a column. */
+function miniStreak(ctx: CardContext, from: string, days: number): string {
+  const heat = heatScale(ctx.stats.activeDays);
+  const offset = weekdayOf(from);
+  const weeks = Math.ceil((days + offset) / 7);
+  // Past this the squares are too small to see, and the year's grid already shows them.
+  if (weeks > 16) return '';
+  const pitch = Math.min(24, 320 / weeks);
+  const left = 960 - weeks * pitch;
   let out = '';
-  for (let i = 0; i < count; i++) {
-    const row = Math.floor(i / columns);
-    const x = round(left + (i % columns) * cell + cell / 2);
-    const y = round(top + row * cell + cell / 2);
-    // Every seventh day in black, so weeks can be counted.
-    out += `<circle cx="${x}" cy="${y}" r="${round(cell * 0.34)}" fill="${i % 7 === 6 ? BLACK : ORANGE}"/>`;
+  for (let i = 0; i < days; i++) {
+    const slot = i + offset;
+    out += box(
+      left + Math.floor(slot / 7) * pitch,
+      1510 + (slot % 7) * pitch,
+      pitch * 0.82,
+      pitch * 0.82,
+      heat(addDays(from, i)),
+      3,
+    );
   }
   return out;
 }
 
 export const streak: Card = {
   svg: (ctx) => {
-    const theme = themes.paper;
+    const theme = themes.black;
     const m = streakModel(ctx);
     const t = ctx.t.card.streak;
     return frame(
       ctx,
-      theme,
       'streak',
+      theme,
       [
-        title(theme, t.kicker),
-        sparkle(880, 560, 56, ORANGE),
-        sparkle(190, 640, 34, BLACK),
-        line(720, m.value, 300, theme.accent, 900),
-        line(830, t.inARow(m.days), 68, theme.ink, 900),
-        line(900, t.range(m.from, m.to), 48, theme.soft),
-        tally(m.days),
-        line(1600, t.lights, 44, theme.soft),
+        print('carp', POSTER.x, 494, POSTER.width, 1002),
+        fade('down', theme.field, POSTER.x, 493, POSTER.width, 130),
+        fade('up', theme.field, POSTER.x, 1360, POSTER.width, 138, true),
+        head(theme, {
+          title: t.title,
+          figure: m.value,
+          caption: t.inARow(m.days),
+          note: t.range(m.from, m.to).toLowerCase(),
+        }),
+        under(1560, t.saying, 48, 700, theme.ink),
+        under(1616, t.meaning[0], 40, 400, theme.soft),
+        under(1668, t.meaning[1], 40, 400, theme.soft),
+        miniStreak(ctx, m.iso, m.days),
       ].join(''),
     );
   },
@@ -212,6 +255,7 @@ export const streak: Card = {
 function nightModel(ctx: CardContext) {
   const night = need(ctx.stats.latestNight, 'a night message');
   return {
+    iso: night.date,
     name: ctx.names[night.sender],
     time: night.time,
     date: formatters(ctx.t).dayMonth(night.date),
@@ -225,19 +269,20 @@ export const latestNight: Card = {
     const t = ctx.t.card.latestNight;
     return frame(
       ctx,
-      theme,
       'latestNight',
+      theme,
       [
-        stars(53, MARGIN, 480, CONTENT_WIDTH, 420, PAPER),
-        moon(540, 660, 180, ORANGE),
-        sparkle(250, 600, 40, PAPER),
-        sparkle(850, 800, 28, PAPER),
-        mountains(POSTER.x, RIGHT, FLOOR, 220, 13, '#2d2823'),
-        title(theme, t.kicker),
-        line(1100, m.time, 270, theme.ink, 900),
-        line(1200, m.date, 60, theme.soft),
-        heroName(1350, m.name, 112, theme.accent),
-        line(1440, t.stillTyping, 56, theme.ink),
+        ground(theme.field, print('night', 60, 230), 1410),
+        head(theme, { title: t.title, figure: m.time, caption: m.name, note: t.stillTyping }),
+        wedge(424, 774, 376, 732, 13, WHITE),
+        wedge(452, 758, 456, 680, 15, ORANGE),
+        wedge(482, 774, 538, 734, 13, WHITE),
+        sideWord(monthOf(ctx, m.iso), WHITE),
+        rule(WHITE),
+        under(1548, m.date.toLowerCase(), 64, 700, theme.accent),
+        under(1612, t.latest, 40, 700, theme.ink),
+        under(1664, t.asleep, 40, 400, theme.soft),
+        calendar(ctx, m.iso, 640, 1500, WHITE, ORANGE),
       ].join(''),
     );
   },

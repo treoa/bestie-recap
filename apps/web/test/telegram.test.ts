@@ -262,6 +262,13 @@ describe('requests Telegram pushes back on', () => {
     });
   });
 
+  it.each(['contacts.search', 'contacts.getContacts', 'contacts.getTopPeers'])(
+    'reports a pause of %s at once rather than waiting it out',
+    async (method) => {
+      expect((await attempts(method, [flood, flood])).made).toBe(1);
+    },
+  );
+
   it('tells a pause of the chat list from a pause of one chat', async () => {
     const { paused } = await attempts('messages.getDialogs', [flood]);
     expect(paused).toEqual([[30, 'chats']]);
@@ -339,7 +346,7 @@ describe('choosing a friend', () => {
           : { _: 'messages.dialogs', dialogs: [], messages: [], users: [], chats: [] },
     });
     const found = [];
-    for await (const batch of gateway.friends(since)) found.push(...batch);
+    for await (const step of gateway.friends(since)) found.push(...step.friends);
     return { found, calls };
   }
 
@@ -347,11 +354,11 @@ describe('choosing a friend', () => {
     const ids = [10, 11, 12, 13, 14, 777000, 15];
     const { found, calls } = await list(ids.map((id, i) => rawDialog(id, i + 1)), {});
     expect(found).toEqual([
-      { id: 10, name: 'User10', firstName: 'User10' },
-      { id: 15, name: 'User15 Long-Surname', firstName: 'User15' },
+      { id: 10, name: 'User10', firstName: 'User10', username: null },
+      { id: 15, name: 'User15 Long-Surname', firstName: 'User15', username: null },
     ]);
-    // Archived chats are asked for along with the rest.
-    expect(calls[0]).not.toHaveProperty('folderId', 0);
+    // The main list first, then the archive.
+    expect(calls.map((call) => call.folderId)).toEqual([0, 0, 1]);
   });
 
   it('keeps looking past an old chat or two', async () => {
@@ -369,7 +376,280 @@ describe('choosing a friend', () => {
     const users = [...people, ...old.map((id) => rawUser(id))];
     const { found, calls } = await list(dialogs, dates, users);
     expect(found.map((friend) => friend.id)).toEqual([10]);
-    expect(calls).toHaveLength(1);
+    // One page of the main list and no more, then the archive is still looked at.
+    expect(calls.map((call) => call.folderId)).toEqual([0, 1]);
+  });
+
+  /** The main list and the archive, one page each. */
+  function folders(
+    main: [number, string, object?][],
+    archive: [number, string, object?][] = [],
+  ) {
+    const page = (chats: typeof main) => ({
+      _: 'messages.dialogs',
+      dialogs: chats.map(([id]) => rawDialog(id, id)),
+      messages: chats.map(([id, iso, extra]) => rawMessage(id, id, iso, extra)),
+      users: [...people, ...chats.map(([id]) => rawUser(id))],
+      chats: [],
+    });
+    const done = new Set<unknown>();
+    return stub({
+      'messages.getDialogs': ({ folderId }) => {
+        const first = !done.has(folderId);
+        done.add(folderId);
+        return page(first ? (folderId === 1 ? archive : main) : []);
+      },
+    });
+  }
+
+  async function listed(gateway: Gateway) {
+    const found: number[] = [];
+    let joinedOnly = 0;
+    let checked = 0;
+    for await (const step of gateway.friends(since)) {
+      found.push(...step.friends.map(({ id }) => id));
+      ({ joinedOnly, checked } = step);
+    }
+    return { found, joinedOnly, checked };
+  }
+
+  it('leaves out chats holding only "joined Telegram", and counts them', async () => {
+    const joined = { _: 'messageService', action: { _: 'messageActionContactSignUp' } };
+    const { gateway } = folders([
+      [10, '2026-06-01'],
+      [20, '2026-05-01', joined],
+      [21, '2026-04-01', joined],
+    ]);
+    expect(await listed(gateway)).toEqual({ found: [10], joinedOnly: 2, checked: 3 });
+  });
+
+  it('finds an archived friend behind a long run of old chats', async () => {
+    const old = Array.from({ length: 100 }, (_, i): [number, string] => [100 + i, '2025-12-30']);
+    const { gateway } = folders([[10, '2026-06-01'], ...old, [15, '2026-03-01']], [
+      [16, '2026-02-01'],
+    ]);
+    expect((await listed(gateway)).found).toEqual([10, 16]);
+  });
+
+  const found = (mine: number[], global: number[], users: object[]) => () => ({
+    _: 'contacts.found',
+    myResults: mine.map((userId) => ({ _: 'peerUser', userId })),
+    results: global.map((userId) => ({ _: 'peerUser', userId })),
+    chats: [],
+    users,
+  });
+
+  const contactList =
+    (...users: ReturnType<typeof rawUser>[]) =>
+    () => ({
+      _: 'contacts.contacts',
+      contacts: users.map(({ id }) => ({ _: 'contact', userId: id, mutual: true })),
+      savedCount: users.length,
+      users,
+    });
+  const asked = (calls: { _: string; [key: string]: unknown }[], method: string) =>
+    calls.filter((call) => call._ === method);
+  const ids = async (gateway: Gateway, query: string) =>
+    (await gateway.search(query)).friends.map(({ id }) => id);
+
+  it('searches your own contacts and chats, not the strangers Telegram adds', async () => {
+    const { gateway, calls } = stub({
+      'contacts.getContacts': contactList(),
+      'contacts.search': found(
+        [30, 31, 32],
+        [33],
+        [rawUser(30), rawUser(31, { bot: true }), rawUser(32, { min: true }), rawUser(33)],
+      ),
+      'messages.getHistory': () => ({ _: 'messages.messages', messages: [], users: [], chats: [] }),
+    });
+    expect(await ids(gateway, 'use')).toEqual([30]);
+    expect(asked(calls, 'contacts.search')[0]).toMatchObject({ q: 'use' });
+    // Someone only the search knows of can still be read.
+    await expect(gateway.history(30, null)).resolves.toMatchObject({ messages: [] });
+  });
+
+  it('finds a saved contact the search leaves out, asking for the list once', async () => {
+    const { gateway, calls } = stub({
+      'contacts.getContacts': contactList(
+        rawUser(50, { firstName: 'Әлия' }),
+        rawUser(51, { firstName: 'Bot', username: 'alia_bot', bot: true }),
+        rawUser(52, { firstName: 'Zed', username: 'Alia_K' }),
+      ),
+      'contacts.search': found([], [], []),
+      'messages.getHistory': () => ({ _: 'messages.messages', messages: [], users: [], chats: [] }),
+    });
+    expect(await ids(gateway, 'әли')).toEqual([50]);
+    expect(await ids(gateway, 'alia')).toEqual([52]);
+    expect(asked(calls, 'contacts.getContacts')).toHaveLength(1);
+    await expect(gateway.history(50, null)).resolves.toMatchObject({ messages: [] });
+  });
+
+  it('shows what it has when Telegram refuses to search, says so, and then waits', async () => {
+    vi.useFakeTimers();
+    let refusals = 1;
+    const { gateway, calls } = stub({
+      'contacts.getContacts': contactList(rawUser(50)),
+      'contacts.search': () => {
+        if (refusals-- > 0) throw rpc(420, 'FLOOD_WAIT_30');
+        return found([], [], [])();
+      },
+    });
+    expect(await gateway.search('user5')).toMatchObject({
+      friends: [{ id: 50 }],
+      problem: { failure: 'flood', seconds: 30 },
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Nothing goes out inside the wait, and the contacts are still matched.
+    expect(await gateway.search('user5')).toMatchObject({
+      friends: [{ id: 50 }],
+      problem: { failure: 'flood', seconds: 20 },
+    });
+    expect(asked(calls, 'contacts.search')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await gateway.search('user5')).toMatchObject({ problem: null });
+    expect(asked(calls, 'contacts.search')).toHaveLength(2);
+  });
+
+  it('still searches when the contact list cannot be fetched', async () => {
+    const { gateway } = stub({
+      'contacts.getContacts': () => {
+        throw rpc(400, 'SOMETHING_ODD');
+      },
+      'contacts.search': found([30], [], [rawUser(30)]),
+    });
+    expect(await gateway.search('use')).toMatchObject({
+      friends: [{ id: 30 }],
+      problem: { failure: 'unknown', code: 'SOMETHING_ODD' },
+    });
+  });
+
+  it('gives up on a search only when the session is gone', async () => {
+    const { gateway } = stub({
+      'contacts.getContacts': contactList(rawUser(50)),
+      'contacts.search': () => {
+        throw rpc(401, 'AUTH_KEY_UNREGISTERED');
+      },
+    });
+    await expect(gateway.search('user5')).rejects.toEqual(failsWith('session-lost'));
+  });
+
+  it('matches any of a person’s usernames', async () => {
+    const two = [
+      { _: 'username', username: 'first_one', active: true },
+      { _: 'username', username: 'Second_One', active: true },
+    ];
+    const { gateway } = stub({
+      'contacts.getContacts': contactList(),
+      'contacts.search': found([], [33], [rawUser(33, { usernames: two })]),
+    });
+    expect(await ids(gateway, '@second_one')).toEqual([33]);
+  });
+
+  it('skips a chat it cannot make sense of and lists the rest', async () => {
+    let page = 0;
+    const { gateway } = stub({
+      'messages.getDialogs': () => ({
+        _: 'messages.dialogs',
+        // Chat 99 has no user to go with it, which the library refuses.
+        dialogs: page++ === 0 ? [rawDialog(10, 1), rawDialog(99, 2), rawDialog(15, 3)] : [],
+        messages: [rawMessage(1, 10, '2026-06-01'), rawMessage(3, 15, '2026-04-01')],
+        users: people,
+        chats: [],
+      }),
+    });
+    const seen: number[] = [];
+    let unreadable = 0;
+    for await (const step of gateway.friends(since)) {
+      seen.push(...step.friends.map(({ id }) => id));
+      ({ unreadable } = step);
+    }
+    expect({ seen, unreadable }).toEqual({ seen: [10, 15], unreadable: 1 });
+  });
+
+  it('reads the archive even when the main list breaks inside the library', async () => {
+    const done = new Set<unknown>();
+    const { gateway } = stub({
+      'messages.getDialogs': ({ folderId }) => {
+        const first = !done.has(folderId);
+        done.add(folderId);
+        // The library pages from the last chat of a page before handing any of it over, so
+        // a bad one there costs that page and the rest of its folder.
+        const chats = folderId === 1 ? [rawDialog(15, 3)] : [rawDialog(10, 1), rawDialog(99, 2)];
+        return {
+          _: 'messages.dialogs',
+          dialogs: first ? chats : [],
+          messages: [rawMessage(1, 10, '2026-06-01'), rawMessage(3, 15, '2026-04-01')],
+          users: people,
+          chats: [],
+        };
+      },
+    });
+    const seen: number[] = [];
+    const listing = async () => {
+      for await (const step of gateway.friends(since)) {
+        seen.push(...step.friends.map(({ id }) => id));
+      }
+    };
+    await expect(listing()).rejects.toEqual(failsWith('unknown'));
+    expect(seen).toEqual([15]);
+  });
+
+  it('lets a stranger in only for their @username typed in full', async () => {
+    const users = [
+      rawUser(33, { username: 'Dana_K' }),
+      rawUser(34, { username: 'dana_kay' }),
+    ];
+    const { gateway, calls } = stub({
+      'contacts.getContacts': contactList(),
+      'contacts.search': found([], [33, 34], users),
+    });
+    expect(await ids(gateway, 'dana_k')).toEqual([]);
+    expect((await gateway.search('@dana_k')).friends).toEqual([
+      { id: 33, name: 'User33', firstName: 'User33', username: 'Dana_K' },
+    ]);
+    expect(asked(calls, 'contacts.search')[1]).toMatchObject({ q: 'dana_k' });
+  });
+
+  it('takes a query Telegram calls too short as finding no one', async () => {
+    const { gateway } = stub({
+      'contacts.getContacts': contactList(),
+      'contacts.search': () => {
+        throw rpc(400, 'QUERY_TOO_SHORT');
+      },
+    });
+    await expect(gateway.search('ab')).resolves.toEqual({ friends: [], problem: null });
+  });
+
+  it('puts those you message most in Telegram’s order', async () => {
+    const rank = (userId: number) => ({
+      _: 'topPeer',
+      peer: { _: 'peerUser', userId },
+      rating: 1,
+    });
+    const { gateway, calls } = stub({
+      'contacts.getTopPeers': () => ({
+        _: 'contacts.topPeers',
+        categories: [
+          {
+            _: 'topPeerCategoryPeers',
+            category: { _: 'topPeerCategoryCorrespondents' },
+            count: 3,
+            peers: [rank(41), rank(42), rank(40)],
+          },
+        ],
+        chats: [],
+        users: [rawUser(40), rawUser(41), rawUser(42, { deleted: true })],
+      }),
+    });
+    expect((await gateway.frequent()).map(({ id }) => id)).toEqual([41, 40]);
+    expect(calls[0]).toMatchObject({ correspondents: true });
+  });
+
+  it('has no ranking to show when the user turned it off', async () => {
+    const { gateway } = stub({
+      'contacts.getTopPeers': () => ({ _: 'contacts.topPeersDisabled' }),
+    });
+    await expect(gateway.frequent()).resolves.toEqual([]);
   });
 
   it('hands over what it found before a failure, and lists everyone on the next try', async () => {
@@ -387,12 +667,15 @@ describe('choosing a friend', () => {
       'messages.getDialogs': () => {
         asked++;
         if (asked === 2) throw rpc(400, 'SOMETHING_ODD');
-        return asked === 4 ? empty : slice;
+        // The second try: a page, the end of the main list, then an empty archive.
+        return asked === 1 || asked === 3 ? slice : empty;
       },
     });
     const found: number[] = [];
     const listing = async () => {
-      for await (const batch of gateway.friends(since)) found.push(...batch.map(({ id }) => id));
+      for await (const step of gateway.friends(since)) {
+        found.push(...step.friends.map(({ id }) => id));
+      }
     };
     await expect(listing()).rejects.toEqual(failsWith('unknown'));
     expect(found).toEqual([10]);
@@ -429,7 +712,7 @@ describe('choosing a friend', () => {
         topics: [],
       }),
     });
-    for await (const batch of gateway.friends(since)) expect(batch).toHaveLength(1);
+    for await (const step of gateway.friends(since)) expect(step.friends).toHaveLength(1);
     expect((await gateway.history(10, null)).messages).toEqual([
       { id: 8, timestamp: Date.parse('2026-05-01'), sender: 'friend', kind: 'call' },
     ]);
@@ -488,7 +771,6 @@ describe('what is kept of a message', () => {
       date: new Date('2026-03-01T10:00:00Z'),
       isOutgoing: false,
       isService: false,
-      action: null,
       media: null,
       forward: null,
       raw: { _: 'message' },
@@ -507,13 +789,33 @@ describe('what is kept of a message', () => {
     [{ media: { type: 'sticker' }, text: '' }, { kind: 'sticker' }],
     [{ media: { type: 'document' }, text: '' }, { kind: 'file' }],
     [{ media: { type: 'poll' }, text: '' }, { kind: 'other' }],
-    [{ isService: true, action: { type: 'call' }, text: '' }, { kind: 'call' }],
+    [
+      {
+        isService: true,
+        raw: { _: 'messageService', action: { _: 'messageActionPhoneCall' } },
+        text: '',
+      },
+      { kind: 'call' },
+    ],
   ])('%j', (given, kept) => {
     expect(toMessage(message(given))).toEqual({ ...base, ...kept });
   });
 
-  it('drops other service messages', () => {
-    expect(toMessage(message({ isService: true, action: { type: 'pin_message' } }))).toBeNull();
+  // The library builds these on demand and throws on ones it cannot make sense of.
+  const unreadable = (extra: object, key: 'media' | 'action') =>
+    Object.defineProperty(message(extra), key, {
+      get: () => {
+        throw new TypeError('cannot build');
+      },
+    });
+
+  it('drops other service messages, without asking the library to describe them', () => {
+    const raw = { _: 'messageService', action: { _: 'messageActionGiftCode' } };
+    expect(toMessage(unreadable({ isService: true, raw }, 'action'))).toBeNull();
+  });
+
+  it('still counts a message whose picture or file the library cannot read', () => {
+    expect(toMessage(unreadable({ text: '' }, 'media'))).toEqual({ ...base, kind: 'other' });
   });
 
   it('counts a forwarded message without its words', () => {

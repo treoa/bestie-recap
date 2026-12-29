@@ -1,0 +1,298 @@
+// A recap on a second device. The server is the real Worker code on SQLite, answering in
+// this test process; each browser context stands for a device of its own.
+
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { FAKE_ORIGIN } from '../playwright.config.ts';
+import { ORIGIN, SERVER, setUp } from '../test/server.ts';
+import worker from '../worker/index.ts';
+import { card, next, settled, test } from './helpers.ts';
+
+test.use({ baseURL: FAKE_ORIGIN });
+
+let server = setUp();
+/** Every request for a copy, from any device. */
+let asked: string[] = [];
+
+/** The test build has no server, so the Worker answers here, as if the site had asked. */
+async function serve(context: BrowserContext) {
+  await context.route('**/api/recap**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    asked.push(`${request.method()} ${pathname}`);
+    const body = request.postData();
+    const answer = await worker.fetch(
+      new Request(`${SERVER}${pathname}`, {
+        method: request.method(),
+        ...(body !== null && { body }),
+        headers: { origin: ORIGIN },
+      }),
+      server.env,
+    );
+    await route.fulfill({ status: answer.status, body: await answer.text() });
+  });
+  await context.route('**/api/stats', (route) => route.fulfill({ status: 204 }));
+}
+
+test.beforeEach(async ({ context }) => {
+  server = setUp();
+  asked = [];
+  await serve(context);
+});
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const linkField = (page: Page) => page.getByLabel('Link to this recap');
+
+/** No sideways scroll, and the button that opens a saved recap keeps most of the line. */
+async function listFits(page: Page) {
+  const spill = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(spill).toBeLessThanOrEqual(0);
+  const entry = await button(page, /messages, saved/).boundingBox();
+  expect(entry?.width).toBeGreaterThan((page.viewportSize()?.width ?? 0) / 2);
+  expect(entry?.height).toBeLessThan(120);
+}
+
+async function walkStory(page: Page) {
+  while ((await card(page).count()) > 0) {
+    await settled(page);
+    await next(page);
+  }
+}
+
+/** Logs in, counts one chat and watches it to the last screen. */
+async function count(page: Page) {
+  await page.goto('/');
+  await button(page, 'Make my recap').click();
+  await page.getByLabel('Phone number').fill('+7 700 000 0001');
+  await button(page, 'Send code').click();
+  await page.getByLabel('Code', { exact: true }).fill('12345');
+  await button(page, 'Log in').click();
+  await button(page, /Dana/).click();
+  await button(page, 'Show my recap').click();
+  await walkStory(page);
+  await expect(heading(page)).toHaveText('That was your year');
+}
+
+async function makeLink(page: Page): Promise<string> {
+  await button(page, 'Open on another device').click();
+  await button(page, 'Make the link').click();
+  await expect(linkField(page)).toHaveValue(/#r=[\w-]{22}\.[\w-]{43}$/);
+  return linkField(page).inputValue();
+}
+
+/** Opens a link and takes the offer to save it. */
+async function openAndSave(page: Page, link: string) {
+  await page.goto(link);
+  await button(page, 'Save and watch').click();
+  await expect(card(page)).toBeVisible();
+}
+
+/** A second device: its own storage, the same server. */
+async function otherDevice(page: Page) {
+  const browser = page.context().browser();
+  if (!browser) throw new Error('no browser');
+  const context = await browser.newContext({ viewport: page.viewportSize() });
+  await serve(context);
+  return context.newPage();
+}
+
+const entries = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        JSON.parse(localStorage.getItem('bestie-recap') ?? '{"recaps":[]}') as {
+          recaps: { friend: string; online?: unknown }[];
+        }
+      ).recaps,
+  );
+
+test('nothing goes online until asked, then the link opens the recap elsewhere', async ({
+  page,
+}) => {
+  await count(page);
+  await button(page, 'Open on another device').click();
+  await expect(page.getByText('We cannot read it', { exact: false })).toBeVisible();
+  expect(asked).toEqual([]);
+
+  await button(page, 'Make the link').click();
+  await expect(linkField(page)).toHaveValue(/#r=/);
+  const link = await linkField(page).inputValue();
+  // The folder the site is served from, which is not always the root.
+  const home = new URL('.', page.url()).href;
+  expect(link.startsWith(`${home}#r=`)).toBe(true);
+  expect(asked).toEqual(['POST /api/recap']);
+  expect(server.copies()).toHaveLength(1);
+
+  const phone = await otherDevice(page);
+  await phone.goto(link);
+  await expect(phone.getByText(/Aida & Dana: [\d,]+ messages\./)).toBeVisible();
+  // Nothing is written until the tap.
+  expect(await entries(phone)).toEqual([]);
+  await button(phone, 'Save and watch').click();
+  await expect(card(phone)).toBeVisible();
+  // The key is gone from the address bar, and was in no request.
+  expect(phone.url()).toBe(home);
+  expect(asked.join(' ')).not.toContain(link.split('.').at(-1) ?? link);
+  await walkStory(phone);
+  await expect(phone.getByText('opened from a link', { exact: false })).toBeVisible();
+  expect((await entries(phone)).map((entry) => entry.friend)).toEqual(['Dana']);
+  expect((await entries(phone))[0]).not.toHaveProperty('online');
+
+  await button(phone, 'My recaps').click();
+  await expect(heading(phone)).toHaveText('My recaps');
+  await phone.goBack();
+  await expect(button(phone, 'Try demo')).toBeVisible();
+});
+
+test('shows the same link again rather than making a second copy', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  await button(page, 'Watch again').click();
+  await walkStory(page);
+  await button(page, 'Open on another device').click();
+  await expect(linkField(page)).toHaveValue(link);
+  expect(server.copies()).toHaveLength(1);
+});
+
+test.describe('a link that leads nowhere', () => {
+  // The browser itself logs a refused request.
+  test.use({ allowNoise: true });
+
+  test('once its copy is deleted', async ({ page }) => {
+    await count(page);
+    const link = await makeLink(page);
+    await button(page, 'Delete the online copy').click();
+    await expect(page.getByText('The link no longer works', { exact: false })).toBeVisible();
+    expect(server.copies()).toEqual([]);
+    expect((await entries(page))[0]).not.toHaveProperty('online');
+
+    const phone = await otherDevice(page);
+    await phone.goto(link);
+    await expect(phone.getByRole('alert')).toContainText('This link no longer works');
+    expect(await entries(phone)).toEqual([]);
+    await button(phone, 'Back').click();
+    await expect(button(phone, 'Try demo')).toBeVisible();
+  });
+
+  test('when it is cut short, asking the server nothing', async ({ page }) => {
+    await page.goto('/#r=abc');
+    await expect(page.getByRole('alert')).toContainText('It may be cut short, damaged');
+    expect(asked).toEqual([]);
+  });
+
+  test('while the server is out of reach, until it is back', async ({ page }) => {
+    await count(page);
+    const link = await makeLink(page);
+    const phone = await otherDevice(page);
+    await phone.route('**/api/recap/**', (route) => route.abort());
+    await phone.goto(link);
+    await expect(phone.getByRole('alert')).toContainText('Could not reach the server');
+    await phone.unroute('**/api/recap/**');
+    await button(phone, 'Try again').click();
+    await expect(button(phone, 'Save and watch')).toBeVisible();
+  });
+});
+
+test('a link pasted over an open page is opened', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const phone = await otherDevice(page);
+  await phone.goto('/');
+  await expect(button(phone, 'Try demo')).toBeVisible();
+  await openAndSave(phone, link);
+});
+
+test('a recap watched without saving leaves nothing on the device', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const phone = await otherDevice(page);
+  await phone.goto(link);
+  await button(phone, 'Watch without saving').click();
+  await walkStory(phone);
+  await expect(phone.getByText('It is not saved on this device', { exact: false })).toBeVisible();
+  await expect(button(phone, 'My recaps')).toHaveCount(0);
+  expect(await entries(phone)).toEqual([]);
+
+  // The same link again, not a second copy, and it can be deleted from here too.
+  await button(phone, 'Open on another device').click();
+  await expect(linkField(phone)).toHaveValue(link);
+  expect(server.copies()).toHaveLength(1);
+  await button(phone, 'Delete the online copy').click();
+  await expect(phone.getByText('The link no longer works', { exact: false })).toBeVisible();
+  expect(server.copies()).toEqual([]);
+});
+
+test('its own link, opened where it was made, changes nothing', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const before = await entries(page);
+  await button(page, 'Log out').click();
+  await page.goto(link);
+  // Already here, so there is nothing to ask.
+  await expect(card(page)).toBeVisible();
+  expect(await entries(page)).toEqual(before);
+  await walkStory(page);
+  await button(page, 'Open on another device').click();
+  await expect(linkField(page)).toHaveValue(link);
+  expect(server.copies()).toHaveLength(1);
+});
+
+test('says what saving a link would replace', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const phone = await otherDevice(page);
+  await openAndSave(phone, link);
+  // The same chat, counted differently: as after a later count on this device.
+  await phone.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
+      recaps: { stats: { total: number } }[];
+    };
+    const [entry] = kept.recaps;
+    if (entry) entry.stats.total = 7;
+    localStorage.setItem('bestie-recap', JSON.stringify(kept));
+  });
+  await phone.goto('/');
+  await phone.goto(link);
+  await expect(phone.getByText('replaces the recap of this chat', { exact: false })).toContainText(
+    '(7 messages)',
+  );
+  await button(phone, 'Back').click();
+  await expect(button(phone, 'Try demo')).toBeVisible();
+});
+
+test('deleting a saved recap deletes its online copy too', async ({ page }) => {
+  await count(page);
+  await makeLink(page);
+  await button(page, 'Log out').click();
+  await button(page, 'My recaps (1)').click();
+  await expect(page.getByText('also deletes its online copy', { exact: false })).toBeVisible();
+  await listFits(page);
+  await button(page, 'Open on another device').click();
+  await expect(linkField(page)).toBeVisible();
+  await listFits(page);
+  await button(page, /^Delete Aida/).click();
+  await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
+  expect(server.copies()).toEqual([]);
+});
+
+test.describe('a server that refuses', () => {
+  test.use({ allowNoise: true });
+
+  test('keeps a recap whose online copy could not be deleted', async ({ page }) => {
+    await count(page);
+    await makeLink(page);
+    await button(page, 'Log out').click();
+    await button(page, 'My recaps (1)').click();
+    await page.context().route('**/api/recap/**', (route) => route.fulfill({ status: 403 }));
+    await button(page, /^Delete Aida/).click();
+    await expect(page.getByRole('alert')).toContainText('the recap was kept');
+    expect(await entries(page)).toHaveLength(1);
+
+    // Asked a second time, it goes from this device whatever the server says.
+    await button(page, /^Delete Aida/).click();
+    await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
+    expect(await entries(page)).toEqual([]);
+  });
+});

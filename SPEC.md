@@ -14,7 +14,7 @@ Priority: Part A must be usable before 31 December 2026. Start Part B once Part 
 1. Never ask for a Telegram password or login code inside the bot or a Mini App. Login exists only on the standalone website.
 2. The website must not be a Mini App, load the Mini App SDK or be embedded in one.
 3. Use no AI or ML on Telegram data: no LLM calls, embeddings or training. Use plain statistics only.
-4. In Part A, messages, phone number, code, password and session never leave the browser except to Telegram's own servers. No backend, analytics, third-party scripts, remote fonts or error trackers.
+4. In Part A, messages, phone number, code, password and session never leave the browser except to Telegram's own servers. No backend, analytics, third-party scripts, remote fonts or error trackers. One exception, agreed on 29 December 2026 and widened the same day: each newly counted recap sends rounded totals for the pair (no messages, words, emojis, names, identifiers, dates or per-person figures) to our own Worker, which keeps them for at most 12 months (the database's backups hold them up to 30 days more). The intro and the screen after the count say so; there is no box to tick. A saved recap that is opened again sends nothing. A second exception, added the same day: when someone asks to open a recap on another device, a copy of the finished recap (names, counts and dates, top emojis and words; never messages) is encrypted in the browser and kept on the same Worker for at most 12 months (backups up to 30 days more). The key travels only in the part of the link after "#". Nothing is uploaded without that request.
 5. Never send messages, mark chats as read or change anything in the user's account. Read only.
 6. State clearly in the intro: "Unofficial. Uses the Telegram API. Not affiliated with Telegram."
 7. Do not use Telegram's logo, or "Telegram" in the app name.
@@ -61,7 +61,7 @@ Handle empty chats, one-sided chats, very few messages, time zone changes and th
 
 ## 5. Part A: Recap Page
 Flow:
-1. Intro: value, privacy promise, unofficial notice, "Try demo" and "Make my recap".
+1. Intro: value, privacy promise, unofficial notice, "Try demo", "Make my recap" and, once something is saved, "My recaps".
 2. Phone number with country picker.
 3. Login code, with the delivery method shown, resend and expiry handling.
 4. Two-step verification password, only if required.
@@ -69,7 +69,10 @@ Flow:
 6. Loading: progress by month, with a Cancel button.
 7. Full-screen story cards: tap or swipe, with a progress bar.
 8. Share: PNG at 1080x1920 through the Web Share API, with download as fallback.
-9. End: log out from Telegram, clear all local data and show confirmation.
+9. End: say what was saved and sent, and offer "Watch again", "Pick another chat" and "Log out".
+
+Without logging in:
+- A link on the first login step. The user exports one private chat from Telegram Desktop as machine-readable JSON and picks the file. It is read on the device and no connection to Telegram is opened.
 
 Login details:
 - Do not support sign-up. If the number has no account, explain and stop.
@@ -79,7 +82,10 @@ Login details:
 
 Session:
 - Keep it in memory only. Do not use localStorage, sessionStorage or IndexedDB for sessions or messages.
-- Log out after sharing, on cancel and after 15 idle minutes.
+- Stay logged in after a count, so that another chat needs no second login (agreed 29 December 2026). Log out on "Log out", on going back to the start and after 15 idle minutes (where the phone has paused the page, as soon as it is back).
+
+Saved recaps (agreed 29 December 2026):
+- A finished recap is kept in localStorage on the device: both first names and the counts, which include dates, top emojis and each one's most used and drawn-out words. Never messages. The user can delete each one or all.
 - If the page closes early, logout may not happen. Tell users they can always remove it in Telegram > Settings > Devices.
 - Users will switch to Telegram to read the code. Survive backgrounding and reconnect where possible.
 
@@ -89,7 +95,7 @@ Fetching:
 - Do not download media, except the two profile photos if available.
 
 Security:
-- Strict Content Security Policy that allows only our own origin and the Telegram endpoints actually needed.
+- Strict Content Security Policy that allows only our own origin and the Telegram endpoints actually needed. A copy served without a server of its own may also name that server's origin, if it uses it (rule 4).
 - Pinned dependencies and lockfile, no source of remote code.
 - api_id and api_hash will be visible in the browser bundle. Document this.
 
@@ -103,7 +109,7 @@ Design:
 - Test at 360x800 and 390x844, in Chrome, Safari and Telegram's In-App Browser.
 - Support reduced motion, good contrast and long names.
 - English first, with all strings ready for Russian and Kazakh.
-- No message quotes on cards. Top word is off on shared images unless the user turns it on.
+- No message quotes on cards. The words are off on shared images unless the user turns them on.
 - Let users replace the friend's name with a nickname or hide it.
 
 ## 6. Part B: Companion Bot

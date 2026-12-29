@@ -36,7 +36,11 @@ export function PasswordStep({
           {t.mine.password.field}
           <input
             type={shown ? 'text' : 'password'}
-            autoComplete="off"
+            // Not a one-time code. Browsers ignore "off" on a password box, and a password
+            // saved here would be offered to every page on the same address. Chromium does
+            // not offer to save a box marked this way (see its form_data_parser.cc).
+            // Shown, it is an ordinary box, where "off" is what browsers respect.
+            autoComplete={shown ? 'off' : 'one-time-code'}
             autoCapitalize="off"
             spellCheck={false}
             value={password}

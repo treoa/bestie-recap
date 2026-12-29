@@ -5,18 +5,18 @@ import { test } from './helpers.ts';
 
 const cases = {
   'the demo chat': build(),
-  'the demo chat with the word shown': build({ showTopWord: true }),
+  'the demo chat with the word shown': build({ showWords: true }),
   'huge numbers and long names': build({
     stats: hugeStats,
     me: 'Александра-Виктория Константинопольская',
     friend: 'W'.repeat(128),
-    showTopWord: true,
+    showWords: true,
   }),
   'Kazakh names': build({
     stats: hugeStats,
     me: 'Жұлдызайым Әбдіқадырқызы Ғұмарбекова',
     friend: 'Нұрғиса-Өмірзақ Қуанышбайұлы',
-    showTopWord: true,
+    showWords: true,
   }),
   'emoji names': build({
     stats: hugeStats,

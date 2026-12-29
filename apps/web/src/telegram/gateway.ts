@@ -28,6 +28,25 @@ export interface Friend {
   /** As saved in the user's contacts. */
   name: string;
   firstName: string;
+  /** Without the @. Tells namesakes apart. */
+  username: string | null;
+}
+
+/** One step of the listing: whom it added, and how far it has got. */
+export interface Listing {
+  friends: Friend[];
+  /** Chats looked at so far, of every kind. */
+  checked: number;
+  /** People left out so far because their chat holds nothing but "joined Telegram". */
+  joinedOnly: number;
+  /** Chats so far that the library could not make sense of, and were skipped. */
+  unreadable: number;
+}
+
+export interface SearchResult {
+  friends: Friend[];
+  /** Set when part of the search failed, so someone may be missing. */
+  problem: GatewayError | null;
 }
 
 export interface Cursor {
@@ -85,8 +104,18 @@ export interface Gateway {
   checkPassword(password: string): Promise<void>;
   /** The signed-in user's first name. */
   myName(): string;
-  /** People with a private chat that has messages since `since`, newest first, in batches. */
-  friends(since: number): AsyncIterable<Friend[]>;
+  /**
+   * People with a private chat that has messages since `since`, in batches: the main list
+   * newest first, then the archive.
+   */
+  friends(since: number): AsyncIterable<Listing>;
+  /** Those Telegram rates as the ones you message most, best first. Empty if it keeps no rating. */
+  frequent(): Promise<Friend[]>;
+  /**
+   * People among your contacts and chats whose name or username matches. Fails outright
+   * only when the session is gone: anything else comes back as `problem`.
+   */
+  search(query: string): Promise<SearchResult>;
   history(friendId: number, cursor: Cursor | null): Promise<HistoryPage>;
   /** Called with the seconds whenever that reading pauses for Telegram, then resumes. */
   onPause(during: Reading, listener: (seconds: number) => void): void;

@@ -1,0 +1,16 @@
+Sources of the 25 Dec 2026 mock-ups. To rebuild them, from this folder:
+  python -I assets.py .   (writes assets.json; needs numpy, Pillow and fontTools)
+  node mock.mjs           (writes the page images; needs the app's dependencies)
+The generated assets.json, page renders, earlier script versions and trial fonts were not
+kept.
+
+Art in art-src/, all marked public domain by the museum's own API (checked 29 Dec 2026):
+  met-73623   Tsukioka Yoshitoshi, Moon in the Flame, 1886            The Met
+  met-54158   Yashima Gakutei, Red Carp Ascending a Waterfall, 1820s  The Met
+  met-37358   Toshusai Sharaku, Otani Oniji III as Yakko Edobei, 1794 The Met
+  aic-196863  Tsukioka Yoshitoshi, 11 p.m. (Shinyanagi), 1880         Art Institute of Chicago
+  aic-152844  Tsukioka Yoshitoshi, Delighted (Ureshiso), 1888         Art Institute of Chicago
+
+Font: rubik.ttf, SIL Open Font License (OFL-rubik.txt).
+
+all-pages.jpg is what mock.mjs produced. The reaction numbers on page 12 are invented.

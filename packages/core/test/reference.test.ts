@@ -24,6 +24,7 @@ describe('the sample chat', () => {
     expect(availableCards(computeRecap(chat.messages, options))).toEqual([
       'firstMessage',
       'totals',
+      'days',
       'months',
       'busiestDay',
       'streak',
@@ -31,8 +32,14 @@ describe('the sample chat', () => {
       'latestNight',
       'starters',
       'replyTime',
+      'silence',
+      'quiz',
+      'versus',
+      'habits',
       'emojis',
       'topWord',
+      'words',
+      'stretch',
       'voice',
       'media',
     ]);

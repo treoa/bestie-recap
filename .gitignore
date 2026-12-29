@@ -2,6 +2,9 @@ node_modules/
 dist/
 dist-e2e/
 dist-fake/
+dist-cf/
+dist-pages/
+.wrangler/
 coverage/
 .env
 .env.*

@@ -1,4 +1,5 @@
 import { createLocalClock } from './clock.ts';
+import { MIN } from './cards.ts';
 import { displayEmoji, emojiKeys } from './emoji.ts';
 import type {
   AddResult,
@@ -10,12 +11,27 @@ import type {
   RecapStats,
   ReplyTime,
   Sender,
+  WordCount,
 } from './types.ts';
-import { countableWords } from './words.ts';
+import {
+  collapse,
+  countable,
+  isLaugh,
+  isQuestion,
+  isShout,
+  isStretched,
+  longestRun,
+  tokens,
+} from './words.ts';
 
 const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 const NIGHT_ENDS_AT_HOUR = 5;
 const TOP_EMOJIS = 5;
+const TOP_WORDS = 5;
+/** Said this often by one and never by the other, a word is that person's own. */
+const OWN_WORD = 5;
+const HOUR_MS = 60 * 60 * 1000;
+const LAUGHS = new Set(['😂', '🤣']);
 const DAY_MS = 86_400_000;
 
 /** All that is kept of a counted message. Its text never goes in here. */
@@ -68,6 +84,126 @@ function replyTime(samples: number[]): ReplyTime | null {
   return { medianSeconds: (lower + upper) / 2, samples: samples.length };
 }
 
+/** Two slots a month for each word, mine then the friend's. */
+type Uses = Map<string, number[]>;
+
+const slot = (month: number, sender: Sender) => (month - 1) * 2 + (sender === 'me' ? 0 : 1);
+
+function note(uses: Uses, word: string, at: number): void {
+  const slots = uses.get(word) ?? zeros(24);
+  bumpIndex(slots, at);
+  uses.set(word, slots);
+}
+
+const saidBy = (slots: number[], sender: Sender) =>
+  slots.reduce((sum, n, i) => (i % 2 === (sender === 'me' ? 0 : 1) ? sum + n : sum), 0);
+const said = (slots: number[] | undefined) => slots?.reduce((sum, n) => sum + n, 0) ?? 0;
+
+/**
+ * The word a stretched spelling was drawn out from. Which letters were doubled to begin
+ * with is read from the chat's own plain spellings: "gooood" goes to "good" where that was
+ * said more than "god". With neither said, one letter is kept.
+ */
+function baseOf(spelling: string, plain: Uses): string {
+  const one = collapse(spelling, 1);
+  const two = collapse(spelling, 2);
+  return said(plain.get(two)) > said(plain.get(one)) ? two : one;
+}
+
+/** Puts each stretched spelling with the word it was drawn out from. */
+function unstretch(plain: Uses, stretched: Uses): Uses {
+  const all: Uses = new Map(Array.from(plain, ([word, slots]) => [word, [...slots]]));
+  for (const [spelling, slots] of stretched) {
+    const word = baseOf(spelling, plain);
+    if (!countable(word)) continue;
+    const into = all.get(word) ?? zeros(24);
+    slots.forEach((n, i) => (into[i] = (into[i] ?? 0) + n));
+    all.set(word, into);
+  }
+  return all;
+}
+
+function stretches(plain: Uses, stretched: Uses, sender: Sender): RecapStats['stretches']['me'] {
+  // How often the word behind a spelling came up, however it was spelled. A spelling is
+  // only named if that word is a habit, not something said the once.
+  const family = new Map(Array.from(plain, ([word, slots]) => [word, said(slots)]));
+  for (const [spelling, slots] of stretched) bump(family, baseOf(spelling, plain), said(slots));
+
+  let count = 0;
+  let longest: string | null = null;
+  for (const [spelling, slots] of stretched) {
+    const times = saidBy(slots, sender);
+    // "мммм" is one letter however long it goes on: nothing to show as a word.
+    if (times === 0 || (collapse(spelling, 1).match(/\p{L}/gu)?.length ?? 0) < 2) continue;
+    count += times;
+    if ((family.get(baseOf(spelling, plain)) ?? 0) < MIN.listedUses) continue;
+    const further =
+      longest === null ||
+      longestRun(spelling) - longestRun(longest) > 0 ||
+      (longestRun(spelling) === longestRun(longest) &&
+        (spelling.length > longest.length ||
+          (spelling.length === longest.length && spelling < longest)));
+    if (further) longest = spelling;
+  }
+  return { count, longest };
+}
+
+function ofEach(uses: Uses, sender: Sender): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const [word, slots] of uses) {
+    const n = saidBy(slots, sender);
+    if (n > 0) counts.set(word, n);
+  }
+  return counts;
+}
+
+const listed = ([word, count]: [string, number]): WordCount => ({ word, count });
+
+function wordStats(plain: Uses, stretched: Uses, laughs: PerPerson<Map<string, number>>) {
+  const uses = unstretch(plain, stretched);
+  const counts = perPerson(() => new Map<string, number>());
+  counts.me = ofEach(uses, 'me');
+  counts.friend = ofEach(uses, 'friend');
+
+  const own = (mine: Map<string, number>, theirs: Map<string, number>) => {
+    const found = ranked(mine).find(([word, n]) => n >= OWN_WORD && !theirs.has(word));
+    return found ? listed(found) : null;
+  };
+  // A word typed once or twice is not listed: in a small chat it would be the message.
+  const often = ([, n]: [string, number]) => n >= MIN.listedUses;
+  const laugh = (counted: Map<string, number>) => {
+    const [first] = ranked(counted);
+    return first && often(first) ? listed(first) : null;
+  };
+
+  const [top] = ranked(new Map(Array.from(uses, ([word, slots]) => [word, said(slots)])));
+  let topWord: RecapStats['topWord'] = null;
+  if (top && often(top)) {
+    const [word, count] = top;
+    const slots = uses.get(word) ?? zeros(24);
+    topWord = {
+      word,
+      count,
+      bySender: { me: saidBy(slots, 'me'), friend: saidBy(slots, 'friend') },
+      byMonth: zeros(12).map((_, i) => (slots[i * 2] ?? 0) + (slots[i * 2 + 1] ?? 0)),
+    };
+  }
+
+  return {
+    topWord,
+    words: {
+      me: ranked(counts.me).filter(often).slice(0, TOP_WORDS).map(listed),
+      friend: ranked(counts.friend).filter(often).slice(0, TOP_WORDS).map(listed),
+    },
+    ownWord: { me: own(counts.me, counts.friend), friend: own(counts.friend, counts.me) },
+    laughWord: { me: laugh(laughs.me), friend: laugh(laughs.friend) },
+    stretches: {
+      me: stretches(plain, stretched, 'me'),
+      friend: stretches(plain, stretched, 'friend'),
+    },
+  };
+}
+
 /** `dates` must be in ascending order, which also makes ties go to the earliest. */
 function busiestAndStreak(
   dates: string[],
@@ -116,7 +252,13 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
   const byHour = zeros(24);
   const byDate = new Map<string, number>();
   const emojis = perPerson(() => new Map<string, number>());
-  const words = new Map<string, number>();
+  const plainUses: Uses = new Map();
+  const stretchedUses: Uses = new Map();
+  const laughSpellings = perPerson(() => new Map<string, number>());
+  const shouts = perPerson(() => 0);
+  const questions = perPerson(() => 0);
+  const atNight = perPerson(() => 0);
+  const laughs = perPerson(() => 0);
   const voiceCount = perPerson(() => 0);
   const stickers = perPerson(() => 0);
   const photos = perPerson(() => 0);
@@ -145,6 +287,7 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     bump(byDate, local.date);
 
     if (local.hour < NIGHT_ENDS_AT_HOUR) {
+      atNight[sender]++;
       const secondOfNight = local.hour * 3600 + local.minute * 60 + local.second;
       if (
         night === null ||
@@ -168,8 +311,19 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     }
 
     if (text !== undefined) {
-      for (const key of emojiKeys(text)) bump(emojis[sender], key);
-      if (countWords) for (const word of countableWords(text)) bump(words, word);
+      const keys = emojiKeys(text);
+      for (const key of keys) bump(emojis[sender], key);
+      if (keys.some((key) => LAUGHS.has(key))) laughs[sender]++;
+      if (isShout(text)) shouts[sender]++;
+      if (isQuestion(text)) questions[sender]++;
+      if (countWords) {
+        const at = slot(local.month, sender);
+        for (const word of tokens(text)) {
+          if (isLaugh(word)) bump(laughSpellings[sender], word);
+          else if (isStretched(word)) note(stretchedUses, word, at);
+          else if (countable(word)) note(plainUses, word, at);
+        }
+      }
     }
     return 'counted';
   }
@@ -182,19 +336,36 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     let previousTimestamp = contextTimestamp;
     // The context message has no sender here: it never takes part in a reply.
     let previousSender: Sender | null = null;
-    for (const { timestamp, sender } of entries) {
-      if (previousTimestamp === null || timestamp - previousTimestamp >= CONVERSATION_GAP_MS) {
+    const inARow = perPerson(() => 0);
+    let row = 0;
+    let longestGap = 0;
+    let broke: Entry | null = null;
+    for (const entry of entries) {
+      const { timestamp, sender } = entry;
+      // Silence is counted between two messages of the period, not from the year before.
+      if (previousSender !== null && previousTimestamp !== null) {
+        const gap = timestamp - previousTimestamp;
+        if (gap > longestGap) {
+          longestGap = gap;
+          broke = entry;
+        }
+      }
+      const opening =
+        previousTimestamp === null || timestamp - previousTimestamp >= CONVERSATION_GAP_MS;
+      if (opening) {
         startedBy[sender]++;
       } else if (previousSender !== null && previousSender !== sender) {
-        samples[sender].push((timestamp - previousTimestamp) / 1000);
+        samples[sender].push((timestamp - (previousTimestamp ?? timestamp)) / 1000);
       }
+      row = !opening && previousSender === sender ? row + 1 : 1;
+      inARow[sender] = Math.max(inARow[sender], row);
       previousTimestamp = timestamp;
       previousSender = sender;
     }
 
     const overall = new Map(emojis.me);
     for (const [key, count] of emojis.friend) bump(overall, key, count);
-    const topWord = ranked(words)[0];
+    const dates = Array.from(byDate.keys()).sort();
 
     // Everything is copied so that a later add() cannot change a result already handed out.
     return {
@@ -206,7 +377,8 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
       byWeekday: [...byWeekday],
       byHour: [...byHour],
       firstMessage: first && { timestamp: first.timestamp, date: first.date, sender: first.sender },
-      ...busiestAndStreak(Array.from(byDate.keys()).sort(), byDate),
+      activeDays: dates.map((date) => ({ date, count: byDate.get(date) ?? 0 })),
+      ...busiestAndStreak(dates, byDate),
       conversations: { total: startedBy.me + startedBy.friend, startedBy },
       replyTime: { me: replyTime(samples.me), friend: replyTime(samples.friend) },
       latestNight: night && {
@@ -220,10 +392,20 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
         me: topEmojis(emojis.me),
         friend: topEmojis(emojis.friend),
       },
-      topWord: topWord ? { word: topWord[0], count: topWord[1] } : null,
+      laughs: { ...laughs },
+      ...wordStats(plainUses, stretchedUses, laughSpellings),
       voice: { count: { ...voiceCount }, seconds: voiceSeconds },
       stickers: { ...stickers },
       photos: { ...photos },
+      shouts: { ...shouts },
+      questions: { ...questions },
+      night: { ...atNight },
+      inARow,
+      silence: broke && {
+        hours: Math.floor(longestGap / HOUR_MS),
+        date: clock(broke.timestamp).date,
+        brokenBy: broke.sender,
+      },
     };
   }
 

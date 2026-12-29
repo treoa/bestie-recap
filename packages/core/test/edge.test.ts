@@ -29,16 +29,27 @@ describe('thin chats', () => {
       byWeekday: new Array<number>(7).fill(0),
       byHour: new Array<number>(24).fill(0),
       firstMessage: null,
+      activeDays: [],
       busiestDay: null,
       longestStreak: null,
       conversations: { total: 0, startedBy: { me: 0, friend: 0 } },
       replyTime: { me: null, friend: null },
       latestNight: null,
       topEmojis: { overall: [], me: [], friend: [] },
+      laughs: { me: 0, friend: 0 },
       topWord: null,
       voice: { count: { me: 0, friend: 0 }, seconds: 0 },
       stickers: { me: 0, friend: 0 },
       photos: { me: 0, friend: 0 },
+      words: { me: [], friend: [] },
+      ownWord: { me: null, friend: null },
+      laughWord: { me: null, friend: null },
+      stretches: { me: { count: 0, longest: null }, friend: { count: 0, longest: null } },
+      shouts: { me: 0, friend: 0 },
+      questions: { me: 0, friend: 0 },
+      night: { me: 0, friend: 0 },
+      inARow: { me: 0, friend: 0 },
+      silence: null,
     });
     expect(availableCards(stats)).toEqual([]);
   });
@@ -310,19 +321,157 @@ describe('accumulator', () => {
 
   it('leaves words out when asked, and nothing else', () => {
     const counted = computeRecap(messages, utc);
-    expect(counted.topWord).toEqual({ word: 'kitten', count: 1 });
+    expect(counted.topWord).toBeNull();
+    const thrice = [at(3, '2026-03-03T03:00:00Z', 'me', { text: 'kitten kitten kitten' })];
+    expect(computeRecap(thrice, utc).topWord).toMatchObject({ word: 'kitten', count: 3 });
+    expect(computeRecap(thrice, { ...utc, countWords: false }).words.me).toEqual([]);
     expect(computeRecap(messages, { ...utc, countWords: false })).toEqual({
       ...counted,
       topWord: null,
+      words: { me: [], friend: [] },
     });
   });
 
   it('breaks a top word tie by string order, not by arrival', () => {
     const tied = [
-      at(1, '2026-02-02T03:00:00Z', 'me', { text: 'zebra' }),
-      at(2, '2026-02-02T03:01:00Z', 'me', { text: 'aardvark' }),
+      at(1, '2026-02-02T03:00:00Z', 'me', { text: 'zebra zebra zebra' }),
+      at(2, '2026-02-02T03:01:00Z', 'me', { text: 'aardvark aardvark aardvark' }),
     ];
     expect(computeRecap(tied, utc).topWord?.word).toBe('aardvark');
     expect(computeRecap(tied.toReversed(), utc).topWord?.word).toBe('aardvark');
+  });
+});
+
+/** One message a minute from noon, so that all of them are one conversation. */
+const said = (...lines: [sender: 'me' | 'friend', text: string][]): Message[] =>
+  lines.map(([sender, text], i) =>
+    at(i + 1, `2026-05-05T12:${String(i).padStart(2, '0')}:00Z`, sender, { text }),
+  );
+const read = (messages: Message[]) => computeRecap(messages, utc);
+
+describe('words drawn out for feeling', () => {
+  it('counts EMAAAA, Ema and emaaa as one word', () => {
+    const stats = read(
+      said(
+        ['me', 'EMAAAA'],
+        ['me', 'Ema'],
+        ['me', 'ema'],
+        ['friend', 'emaaa'],
+        ['friend', 'EMA'],
+        ['friend', 'Emaaaaa'],
+      ),
+    );
+    expect(stats.words.me).toEqual([{ word: 'ema', count: 3 }]);
+    expect(stats.words.friend).toEqual([{ word: 'ema', count: 3 }]);
+    expect(stats.topWord).toMatchObject({ word: 'ema', count: 6 });
+    expect(stats.stretches.friend).toEqual({ count: 2, longest: 'emaaaaa' });
+  });
+
+  it('keeps a double letter the chat also types plainly', () => {
+    const stats = read(
+      said(
+        ['me', 'cool cool'],
+        ['me', 'coooool'],
+        ['friend', 'gooood god god god good good good good'],
+      ),
+    );
+    expect(stats.words.me).toEqual([{ word: 'cool', count: 3 }]);
+    expect(stats.words.friend).toEqual([
+      { word: 'good', count: 5 },
+      { word: 'god', count: 3 },
+    ]);
+  });
+
+  it('leaves a stop word out however long it is drawn out', () => {
+    const stats = read(said(['me', 'theee'], ['me', 'theeee'], ['me', 'theee']));
+    expect(stats.words.me).toEqual([]);
+    expect(stats.stretches.me).toEqual({ count: 3, longest: 'theeee' });
+  });
+
+  it('reports each one’s furthest, whatever the case', () => {
+    const stats = read(
+      said(
+        ['me', 'NOOOOO nooo noooo'],
+        ['me', 'yesss yesss yesss'],
+        ['friend', 'УРААА ура ура'],
+        ['friend', 'мммм'],
+      ),
+    );
+    expect(stats.stretches.me).toEqual({ count: 6, longest: 'nooooo' });
+    // One letter held is a noise, not a word to show.
+    expect(stats.stretches.friend).toEqual({ count: 1, longest: 'урааа' });
+  });
+
+  it('keeps no word said once or twice, so a short chat cannot be read back', () => {
+    const stats = read(
+      said(['me', 'pregnaaaant'], ['me', 'divorce lawyer'], ['friend', 'divorce lawyer']),
+    );
+    expect(stats.words).toEqual({ me: [], friend: [] });
+    expect(stats.topWord).toBeNull();
+    // Still counted as drawn out, but not named.
+    expect(stats.stretches.me).toEqual({ count: 1, longest: null });
+  });
+
+  it('keeps nothing of writing without spaces, however often it is sent', () => {
+    const lines = ['今日はありがとうございました', 'ขอบคุณมากนะ', 'わかった', 'x'.repeat(5) + 'abc'.repeat(20)];
+    const stats = read(
+      said(...[...lines, ...lines, ...lines].map((line) => ['me', line] as ['me', string])),
+    );
+    expect(stats.words.me).toEqual([]);
+    expect(stats.topWord).toBeNull();
+    expect(stats.stretches.me).toEqual({ count: 0, longest: null });
+  });
+
+  it('keeps typed laughter apart from the words', () => {
+    const thrice = (sender: 'me' | 'friend', text: string) =>
+      Array.from({ length: 3 }, () => [sender, text] as ['me' | 'friend', string]);
+    const stats = read(said(...thrice('me', 'hahaha'), ...thrice('friend', 'АХАХАХ кофе')));
+    expect(stats.words.me).toEqual([]);
+    expect(stats.laughWord.me).toEqual({ word: 'hahaha', count: 3 });
+    expect(stats.laughWord.friend).toEqual({ word: 'ахахах', count: 3 });
+    expect(stats.stretches.me).toEqual({ count: 0, longest: null });
+  });
+
+  it('lists a laugh no sooner than a word, since it is saved with the recap', () => {
+    const stats = read(said(['me', 'hahaha'], ['me', 'hahaha'], ['friend', 'ахахах']));
+    expect(stats.laughWord).toEqual({ me: null, friend: null });
+  });
+
+  it('calls a word someone’s own only at five uses and none by the other', () => {
+    const mine = Array.from({ length: 5 }, () => ['me', 'bestie'] as ['me', string]);
+    expect(read(said(...mine)).ownWord.me).toEqual({ word: 'bestie', count: 5 });
+    expect(read(said(...mine.slice(1))).ownWord.me).toBeNull();
+    expect(read(said(...mine, ['friend', 'bestie'])).ownWord.me).toBeNull();
+  });
+});
+
+describe('the other things counted for each', () => {
+  it('counts capitals as shouting and question marks as asking', () => {
+    const stats = read(
+      said(['me', 'WHAT NOW?'], ['me', 'Ok'], ['me', 'OK'], ['friend', 'see https://a.kz/?q=1'], ['friend', 'ТЫ ГДЕ']),
+    );
+    // "OK" is two letters: too short to be a shout.
+    expect(stats.shouts).toEqual({ me: 1, friend: 1 });
+    expect(stats.questions).toEqual({ me: 1, friend: 0 });
+  });
+
+  it('takes the silence from inside the year only', () => {
+    const stats = read([
+      at(1, '2025-06-01T12:00:00Z', 'me'),
+      at(2, '2026-01-02T12:00:00Z', 'me'),
+      at(3, '2026-01-05T13:00:00Z', 'friend'),
+      at(4, '2026-01-06T12:00:00Z', 'me'),
+    ]);
+    expect(stats.silence).toEqual({ hours: 73, date: '2026-01-05', brokenBy: 'friend' });
+  });
+
+  it('ends a run of messages with the conversation', () => {
+    const stats = read([
+      at(1, '2026-01-02T01:00:00Z', 'me'),
+      at(2, '2026-01-02T01:01:00Z', 'me'),
+      at(3, '2026-01-02T09:00:00Z', 'me'),
+    ]);
+    expect(stats.inARow).toEqual({ me: 2, friend: 0 });
+    expect(stats.night).toEqual({ me: 2, friend: 0 });
   });
 });

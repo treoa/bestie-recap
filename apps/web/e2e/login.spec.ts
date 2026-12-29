@@ -6,16 +6,34 @@ import { FAKE_ORIGIN } from '../playwright.config.ts';
 import {
   NOTHING_STORED,
   card,
+  exportFile,
   next,
+  openImport,
   saveImage,
   settled,
   stored,
   test,
+  upload,
   watchStorage,
   withoutShareSheet,
 } from './helpers.ts';
 
 test.use({ baseURL: FAKE_ORIGIN });
+
+/** What the page sent to the totals endpoint. This build has no server behind it. */
+let sent: { body: Record<string, unknown>; origin: string | undefined }[] = [];
+
+test.beforeEach(async ({ page }) => {
+  sent = [];
+  await page.route('**/api/stats', async (route) => {
+    const request = route.request();
+    sent.push({
+      body: request.postDataJSON() as Record<string, unknown>,
+      origin: (await request.allHeaders())['origin'],
+    });
+    await route.fulfill({ status: 204 });
+  });
+});
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -54,6 +72,13 @@ async function toPicker(page: Page, lastDigit = 1) {
 
 const pick = (page: Page, name: string) => button(page, new RegExp(name)).click();
 
+async function walkStory(page: Page) {
+  while ((await card(page).count()) > 0) {
+    await settled(page);
+    await next(page);
+  }
+}
+
 /** Whether closing the tab now would ask the user to confirm. */
 const warnsOnClose = (page: Page) =>
   page.evaluate(() => {
@@ -62,7 +87,7 @@ const warnsOnClose = (page: Page) =>
     return event.defaultPrevented;
   });
 
-test('a recap of your own chat, from phone number to logged out', async ({ page, context }) => {
+test('two chats on one login, from phone number to logged out', async ({ page, context }) => {
   const requests: string[] = [];
   const sockets: string[] = [];
   context.on('request', (request) => requests.push(request.url()));
@@ -71,8 +96,10 @@ test('a recap of your own chat, from phone number to logged out', async ({ page,
   await withoutShareSheet(page);
   await page.goto('/');
 
+  await expect(page.getByText('after 15 idle minutes', { exact: false })).toBeVisible();
+  await expect(page.getByText('sends us rounded totals', { exact: false })).toBeVisible();
+  await expect(button(page, /My recaps/)).toHaveCount(0);
   await button(page, 'Make my recap').click();
-  await expect(page.getByText('under observation', { exact: false })).toBeVisible();
   // Said before there is anything to lose: a closed tab cannot log itself out.
   await expect(page.getByText('end the session yourself', { exact: false })).toBeVisible();
   await expect(page.getByText('Not affiliated with Telegram', { exact: false })).toBeVisible();
@@ -91,31 +118,212 @@ test('a recap of your own chat, from phone number to logged out', async ({ page,
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
   await expect(page.getByText('messages with Dana were counted', { exact: false })).toBeVisible();
-  await expect(page.getByText('You are logged out.', { exact: false })).toBeVisible();
-  // Logged out before the first card is shown.
-  expect((await calls(page)).slice(-2)).toEqual(['logOut', 'destroy']);
+  await expect(page.getByText('You are still logged in', { exact: false })).toBeVisible();
+  await expect(page.getByText('Saved on this device', { exact: false })).toBeVisible();
+  await expect(page.getByText('for analytics', { exact: false })).toBeVisible();
+  expect(await count(page, 'logOut')).toBe(0);
+  await fits(page);
 
   await button(page, 'Show my recap').click();
   await settled(page);
   await expect(page.getByText('made-up chat', { exact: false })).toHaveCount(0);
   expect((await saveImage(page)).name).toBe('bestie-recap-2026-cover.png');
-  while ((await card(page).count()) > 0) {
-    await settled(page);
-    await next(page);
-  }
+  // A real chat is not called made up anywhere, the name dialog included.
+  await button(page, 'Name').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByText('made-up chat', { exact: false })).toHaveCount(0);
+  await button(page, 'Done').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await walkStory(page);
   await expect(heading(page)).toHaveText('That was your year');
-  await expect(button(page, 'Watch again')).toHaveCount(0);
+  await expect(button(page, 'Watch again')).toBeVisible();
   await fits(page);
-  await button(page, 'Back to start').click();
+
+  // The second chat needs no second login.
+  await button(page, 'Pick another chat').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await page.getByLabel('Search by name').fill('@zarina_k');
+  await pick(page, 'Zarina');
+  await expect(page.getByText('messages with Zarina were counted', { exact: false })).toBeVisible();
+  expect(await count(page, 'sendCode')).toBe(1);
+  await expect.poll(() => sent.length).toBe(2);
+
+  await button(page, 'Log out').click();
   await expect(button(page, 'Make my recap')).toBeVisible();
+  expect((await calls(page)).slice(-2)).toEqual(['logOut', 'destroy']);
+  await expect(button(page, 'My recaps (2)')).toBeVisible();
 
   const origin = new URL(FAKE_ORIGIN).origin;
   expect(requests.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(`${origin}/`)))
     .toEqual([]);
   expect(sockets).toEqual([]);
-  expect(await stored(page)).toEqual(NOTHING_STORED);
+  // One thing is kept, and nothing of the login is in it.
+  const kept = await stored(page);
+  expect({ ...kept, writes: [], local: 0 }).toEqual(NOTHING_STORED);
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['bestie-recap']);
+  expect(await page.evaluate(() => localStorage.getItem('bestie-recap'))).not.toMatch(/7700000/);
   expect(await context.cookies()).toEqual([]);
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('7700');
+});
+
+test('a saved recap opens after a reload without logging in, and can be deleted', async ({
+  page,
+}) => {
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await expect.poll(() => sent.length).toBe(1);
+  await page.reload();
+
+  await button(page, 'My recaps (1)').click();
+  await expect(heading(page)).toHaveText('My recaps');
+  await fits(page);
+  await button(page, /Dana: .* messages, saved/).click();
+  await settled(page);
+  await walkStory(page);
+  await expect(page.getByText('opened from this device', { exact: false })).toBeVisible();
+  await button(page, 'My recaps').click();
+  // Telegram was not asked anything, and nothing was sent a second time.
+  expect(await calls(page)).toEqual([]);
+  expect(sent).toHaveLength(1);
+
+  await button(page, /^Delete/).click();
+  await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  await button(page, 'Back').click();
+  await expect(button(page, /My recaps/)).toHaveCount(0);
+});
+
+test('Back from the story returns to the chats, and once more logs out', async ({ page }) => {
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await button(page, 'Show my recap').click();
+  await settled(page);
+  await page.goBack();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await expect(page.getByRole('listitem')).toHaveCount(7);
+  expect(await count(page, 'logOut')).toBe(0);
+  await page.goBack();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect.poll(() => calls(page)).toContain('logOut');
+});
+
+test('two quick taps on Log out stay on the site', async ({ page }) => {
+  // A page behind ours, for a second step back to fall through to.
+  await page.goto('/?behind');
+  await toPicker(page);
+  const home = page.url();
+  await pick(page, 'Dana');
+  await button(page, 'Show my recap').click();
+  await settled(page);
+  await walkStory(page);
+  await button(page, 'Log out').evaluate((element: HTMLButtonElement) => {
+    element.click();
+    element.click();
+  });
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  // Time for a second move, if one was asked for, to happen.
+  await page.waitForTimeout(500);
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  expect(page.url()).toBe(home);
+});
+
+test('still warns after a sign-in that got no answer, on whatever step follows', async ({ page }) => {
+  await page.goto('/');
+  await sendCode(page, 1);
+  await enterCode(page, '33333');
+  await expect(alert(page)).toBeVisible();
+  await button(page, 'Change the number').click();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+  expect(await warnsOnClose(page)).toBe(true);
+  // Leaving for the file route ends it.
+  await button(page, /Use a chat export/).click();
+  await expect.poll(() => calls(page)).toContain('logOut');
+});
+
+test('Cancel while a step back is under way ends on the intro, not off the site', async ({
+  page,
+}) => {
+  await page.goto('/?behind');
+  await toPicker(page);
+  const home = page.url();
+  await pick(page, 'Dana');
+  await button(page, 'Show my recap').click();
+  await settled(page);
+  await page.goBack();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await page.goBack();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await page.goForward();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+  // Added after the app's own listener: by now the app has asked to step back from the
+  // forgotten story, and the browser has not done it yet. With nothing to log out of,
+  // Cancel leaves at once.
+  await page.evaluate(() => {
+    window.addEventListener('popstate', () => {
+      if ((history.state as { depth?: number } | null)?.depth !== 2) return;
+      const all = Array.from(document.querySelectorAll('button'));
+      all.find((each) => each.textContent === 'Cancel')?.click();
+    });
+  });
+  await page.goForward();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(page.url()).toBe(home);
+});
+
+for (const [figure, says] of [
+  ['topEmojis', 'can no longer be opened'],
+  ['period', 'could not be loaded or shown'],
+] as const) {
+  test(`a saved recap with a spoiled ${figure} says so instead of going blank`, async ({ page }) => {
+    await toPicker(page);
+    await pick(page, 'Dana');
+    await expect.poll(() => sent.length).toBe(1);
+    await page.evaluate((spoiled) => {
+      const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
+        recaps: { stats: Record<string, unknown> }[];
+      };
+      for (const each of kept.recaps) each.stats[spoiled] = null;
+      localStorage.setItem('bestie-recap', JSON.stringify(kept));
+    }, figure);
+    await page.reload();
+    await button(page, 'My recaps (1)').click();
+    await button(page, /Dana: /).click();
+    await expect(alert(page)).toContainText(says);
+  });
+}
+
+test('a story that cannot be drawn while logged in offers a log out, not a reload', async ({
+  page,
+}) => {
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+  // Stands for any fault in drawing a card.
+  await page.evaluate(() => {
+    window.encodeURIComponent = () => {
+      throw new Error('no card');
+    };
+  });
+  await button(page, 'Show my recap').click();
+  await expect(alert(page)).toContainText('could not be loaded or shown');
+  await expect(button(page, 'Reload')).toHaveCount(0);
+  await button(page, 'Log out').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect.poll(() => calls(page)).toContain('logOut');
+});
+
+test.describe('a login screen that cannot be fetched', () => {
+  // The browser reports the failed download itself.
+  test.use({ allowNoise: true });
+
+  test('offers a reload, not a blank page', async ({ page }) => {
+    await page.route('**/assets/Mine-*.js', (route) => route.abort());
+    await page.goto('/');
+    await button(page, 'Make my recap').click();
+    await expect(alert(page)).toContainText('could not be loaded');
+    await expect(button(page, 'Reload')).toBeVisible();
+  });
 });
 
 test('asks for the password only when the account has one', async ({ page }) => {
@@ -124,6 +332,8 @@ test('asks for the password only when the account has one', async ({ page }) => 
   await enterCode(page);
   await expect(heading(page)).toHaveText('Two-step verification');
   await expect(page.getByText('Hint: name of a pet')).toBeVisible();
+  // So that the browser does not offer to save it for every page on the address.
+  await expect(page.locator('input[type=password]')).toHaveAttribute('autocomplete', 'one-time-code');
   await fits(page);
 
   await page.getByLabel('Password', { exact: true }).fill('wrong');
@@ -204,6 +414,43 @@ test('searches names in any alphabet and copes with long ones', async ({ page })
   await fits(page);
 });
 
+test('puts those you message most on top, and says how many chats it checked', async ({
+  page,
+}) => {
+  await toPicker(page);
+  await expect(page.getByRole('heading', { name: 'People you message most' })).toBeVisible();
+  await expect(page.getByRole('listitem').first()).toHaveText('DDana');
+  await expect(page.getByText('Chats checked: 12.')).toBeVisible();
+  await expect(page.getByText('only "joined Telegram": 2.', { exact: false })).toBeVisible();
+  await fits(page);
+});
+
+test('finds someone the list missed by asking Telegram, and reads that chat', async ({ page }) => {
+  await toPicker(page);
+  const box = page.getByLabel('Search by name');
+  await expect(page.getByText('reads your contact list', { exact: false })).toBeVisible();
+  await box.fill('z');
+  await expect(page.getByText('Type at least two letters', { exact: false })).toBeVisible();
+  // One letter is not worth a request.
+  expect(await count(page, 'search')).toBe(0);
+
+  await box.fill('@zarina_k');
+  await expect(page.getByRole('listitem')).toHaveText(['ZZarina@zarina_k']);
+  expect(await count(page, 'search')).toBe(1);
+  await fits(page);
+  await pick(page, 'Zarina');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+});
+
+test('says so when a search falls short, and how long to wait', async ({ page }) => {
+  await toPicker(page);
+  await page.getByLabel('Search by name').fill('broken');
+  await expect(page.getByText('search did not go through', { exact: false })).toBeVisible();
+  await page.getByLabel('Search by name').fill('flood');
+  await expect(page.getByText(/asked to wait (90|89) sec/)).toBeVisible();
+  await fits(page);
+});
+
 test('a chat with nothing from the year goes back to the list, still logged in', async ({
   page,
 }) => {
@@ -265,7 +512,15 @@ test('warns before closing only while a login could be left behind', async ({ pa
   expect(await warnsOnClose(page)).toBe(true);
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
-  expect(await warnsOnClose(page)).toBe(false);
+  // Still logged in, so still worth asking, behind the story too.
+  expect(await warnsOnClose(page)).toBe(true);
+  await button(page, 'Show my recap').click();
+  await settled(page);
+  expect(await warnsOnClose(page)).toBe(true);
+  await button(page, 'Close').click();
+  await button(page, 'Log out').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect.poll(() => warnsOnClose(page)).toBe(false);
 });
 
 test('Back during a slow log out keeps saying so until it is done', async ({ page }) => {
@@ -281,7 +536,7 @@ test('Back during a slow log out keeps saying so until it is done', async ({ pag
 
 test('a log out that finishes late does not move you off the next screen', async ({ page }) => {
   await toPicker(page, 7);
-  await button(page, 'Cancel').click();
+  await button(page, 'Log out').click();
   await expect(heading(page)).toHaveText('Logging out');
   await page.goBack();
   await button(page, 'Make my recap').click();
@@ -301,20 +556,98 @@ test('a log out that fails is never hidden', async ({ page }) => {
   await withoutShareSheet(page);
   await toPicker(page, 6);
   await pick(page, 'Dana');
-  const warning = page.getByText('We could not log out.', { exact: false });
-  await expect(warning).toBeVisible();
   await button(page, 'Show my recap').click();
-  while ((await card(page).count()) > 0) {
-    await settled(page);
-    await next(page);
-  }
-  await expect(warning).toBeVisible();
-  await expect(page.getByText('The login was ended', { exact: false })).toHaveCount(0);
-  await button(page, 'Back to start').click();
-  await expect(warning).toBeVisible();
+  await walkStory(page);
+  await button(page, 'Log out').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect(page.getByText('We could not log out.', { exact: false })).toBeVisible();
+});
+
+test('going Forward to a forgotten story never hides an open login', async ({ page }) => {
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await button(page, 'Show my recap').click();
+  await settled(page);
+  await page.goBack();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await page.goBack();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await page.goForward();
+  await page.getByLabel('Phone number').fill('+7 700 000 0001');
+  await button(page, 'Send code').click();
+  await enterCode(page);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+
+  // The story's entry is still ahead, but the story is gone.
+  await page.goForward();
+  await page.waitForTimeout(300);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await expect(button(page, 'Log out')).toBeVisible();
+});
+
+test('the end screen does not claim a save the browser refused', async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await expect(page.getByText('would not save the recap', { exact: false })).toBeVisible();
+  await button(page, 'Show my recap').click();
+  await walkStory(page);
+  await expect(page.getByText('would not save the recap', { exact: false })).toBeVisible();
+  await expect(page.getByText('saved on this device', { exact: false })).toHaveCount(0);
+});
+
+test('a chat export sends its totals once, and nothing if you leave before it is read', async ({
+  page,
+}) => {
+  // As slow as a large file, so that there is time to leave.
+  await page.addInitScript(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- re-bound by call
+    const read = Blob.prototype.text;
+    Blob.prototype.text = async function (this: Blob) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return read.call(this);
+    };
+  });
+  await page.goto('/');
+  await openImport(page);
+  await page.getByLabel('Choose result.json').setInputFiles(upload(exportFile()));
+  await button(page, 'Back').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(sent).toEqual([]);
+  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+
+  await openImport(page);
+  await page.getByLabel('Choose result.json').setInputFiles(upload(exportFile()));
+  await expect(button(page, 'Show my recap')).toBeVisible();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(await count(page, 'sendCode')).toBe(0);
 });
 
 test.describe('fifteen quiet minutes', () => {
+  test('log out behind an open story without closing it', async ({ page }) => {
+    await page.clock.install();
+    await toPicker(page);
+    await pick(page, 'Dana');
+    await button(page, 'Show my recap').click();
+    await expect(card(page)).toBeVisible();
+    await page.clock.fastForward('16:00');
+    await expect.poll(() => count(page, 'logOut')).toBe(1);
+    await expect(card(page)).toBeVisible();
+    await walkStory(page);
+    // Nothing on the end screen may speak of a login that is over.
+    await expect(page.getByText('You are logged out.')).toBeVisible();
+    await expect(page.getByText('still logged in', { exact: false })).toHaveCount(0);
+    await expect(button(page, 'Pick another chat')).toHaveCount(0);
+    await expect(button(page, 'Log out')).toHaveCount(0);
+    await page.goBack();
+    await expect(heading(page)).toHaveText('Stopped after 15 quiet minutes');
+  });
+
   test('end a login left waiting', async ({ page }) => {
     await page.clock.install();
     await toPicker(page);
@@ -325,4 +658,54 @@ test.describe('fifteen quiet minutes', () => {
     await expect(page.getByText('You are logged out.')).toBeVisible();
     expect(await count(page, 'logOut')).toBe(1);
   });
+
+  test('end a read that has stopped arriving', async ({ page }) => {
+    await page.clock.install();
+    await toPicker(page);
+    // The fake's friend 4 sends one page and then nothing.
+    await pick(page, 'Slow');
+    await page.clock.fastForward('16:00');
+    await expect(heading(page)).toHaveText('Stopped after 15 quiet minutes');
+    await expect(page.getByText('You are logged out.')).toBeVisible();
+    expect(await count(page, 'logOut')).toBe(1);
+  });
+});
+
+test('rounded totals go once for each count, with no box to tick', async ({ page }) => {
+  await toPicker(page);
+  expect(sent).toEqual([]);
+  await pick(page, 'Dana');
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByText('database backups', { exact: false })).toBeVisible();
+  // Written out, not taken from the code: this list is what the notice promises.
+  expect(Object.keys(sent[0]?.body ?? {})).toEqual([
+    'year',
+    'messages',
+    'activeDays',
+    'streakDays',
+    'conversations',
+    'replySeconds',
+    'voiceMessages',
+    'voiceSeconds',
+    'photos',
+    'stickers',
+    'busiestDayMessages',
+    'longestSilenceHours',
+    'nightMessages',
+    'laughs',
+    'shouts',
+    'questions',
+    'busiestHour',
+    'busiestWeekday',
+    'busiestMonth',
+  ]);
+  expect(JSON.stringify(sent[0]?.body)).not.toMatch(/Dana|Aida|7700/);
+  expect(sent[0]?.origin).toBe(new URL(FAKE_ORIGIN).origin);
+
+  await button(page, 'Show my recap').click();
+  await walkStory(page);
+  await expect(page.getByText('sent to us for analytics', { exact: false })).toBeVisible();
+  await fits(page);
+  expect(sent).toHaveLength(1);
 });

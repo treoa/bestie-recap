@@ -1,7 +1,7 @@
 // Small helpers for writing SVG by hand. Every string that reaches the markup goes
 // through text() or lettering.ts, so escaping happens in one place.
 //
-// Lettering is drawn from Montserrat outlines, so a card looks the same everywhere and
+// Lettering is drawn from TikTok Sans outlines, so a card looks the same everywhere and
 // its width is known exactly. Each drawn string is repeated in data-text, which is what
 // lets tests prove that a hidden name or word is nowhere in the picture.
 //
@@ -9,7 +9,7 @@
 // foreignObject): the page's Content-Security-Policy can reject the former inside an
 // image, and the latter taints the export canvas in some browsers.
 
-import { FACES, type Face } from './glyphs.ts';
+import { FACES, KANJI, type Face } from './glyphs.ts';
 
 export const WIDTH = 1080;
 export const HEIGHT = 1920;
@@ -71,7 +71,11 @@ function advance(grapheme: string): number {
   return 0.8;
 }
 
-export const faceFor = (weight: number): Face => FACES[weight >= 800 ? 900 : 700];
+/** The wide headline face, asked for as if it were a weight. */
+export const WIDE = 1000;
+
+export const faceFor = (weight: number): Face =>
+  FACES[weight >= WIDE ? WIDE : weight >= 800 ? 900 : weight >= 600 ? 700 : 400];
 
 /** Whether every character can be drawn from outlines. Emoji and most scripts cannot. */
 export function covered(value: string, face: Face): boolean {
@@ -110,14 +114,17 @@ export function fitText(
   if (scaled >= minSize) return { value: clean, size: scaled };
 
   const parts = graphemes(clean);
-  while (parts.length > 1) {
-    parts.pop();
-    const cut = `${parts.join('').trimEnd()}…`;
-    if (estimateWidth(cut, minSize, weight, spacing) <= maxWidth) {
-      return { value: cut, size: minSize };
-    }
+  const cut = (length: number) => `${parts.slice(0, length).join('').trimEnd()}…`;
+  // The longest cut that fits, found by halving: one character at a time takes many seconds
+  // for a name thousands of characters long.
+  let fits = 0;
+  let over = parts.length;
+  while (over - fits > 1) {
+    const middle = Math.floor((fits + over) / 2);
+    if (estimateWidth(cut(middle), minSize, weight, spacing) <= maxWidth) fits = middle;
+    else over = middle;
   }
-  return { value: '…', size: minSize };
+  return { value: fits > 0 ? cut(fits) : '…', size: minSize };
 }
 
 const FAMILY = {
@@ -172,7 +179,7 @@ export function text(x: number, y: number, value: string, style: TextStyle): str
       `y="${y}"`,
       `font-family="${FAMILY[family]}"`,
       `font-size="${fitted.size}"`,
-      `font-weight="${weight}"`,
+      `font-weight="${Math.min(weight, 900)}"`,
       `fill="${fill}"`,
       `text-anchor="${anchor}"`,
       spacing ? `letter-spacing="${spacing}"` : '',
@@ -220,4 +227,38 @@ export function random(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export interface KanjiStyle {
+  size: number;
+  /** Outlined unless filled. */
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  opacity?: number;
+  /** One character under the next, as Japanese runs down a page. */
+  vertical?: boolean;
+}
+
+/**
+ * Japanese set from its own outlines, centred on `x`, with `y` the baseline of the first
+ * character. Ornament that repeats what the page says in the reader's own language, and
+ * only characters in KANJI can be drawn.
+ */
+export function japanese(x: number, y: number, value: string, style: KanjiStyle): string {
+  const { size, fill = 'none', stroke, strokeWidth = 3, opacity, vertical = false } = style;
+  const scale = size / 1000;
+  const paint = stroke
+    ? ` stroke="${stroke}" stroke-width="${round(strokeWidth / scale)}" stroke-linejoin="round"`
+    : '';
+  const seen = opacity === undefined ? '' : ` opacity="${opacity}"`;
+  const chars = Array.from(value);
+  const glyphs = chars.map((char, i) => {
+    const [advanceWidth, d] = KANJI[char] ?? [1000, ''];
+    const left = vertical ? x - size / 2 : x - (chars.length * size) / 2 + i * size;
+    const top = vertical ? y + i * size * 1.12 : y;
+    const centred = (size - advanceWidth * scale) / 2;
+    return `<path transform="translate(${round(left + centred)} ${round(top)}) scale(${scale})" d="${d}"/>`;
+  });
+  return `<g data-text="${escapeXml(value)}" data-decor="1" fill="${fill}"${paint}${seen}>${glyphs.join('')}</g>`;
 }
