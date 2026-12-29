@@ -122,8 +122,9 @@ test('nothing goes online until asked, then the link opens the recap elsewhere',
   // The folder the site is served from, which is not always the root.
   const home = new URL('.', page.url()).href;
   expect(link.startsWith(`${home}#r=`)).toBe(true);
-  expect(asked).toEqual(['POST /api/recap']);
   expect(server.copies()).toHaveLength(1);
+  const id = String(server.copies()[0]?.['id']);
+  expect(asked).toEqual(['POST /api/recap', `POST /api/recap/${id}/part/0`]);
 
   const phone = await otherDevice(page);
   await phone.goto(link);
@@ -144,6 +145,87 @@ test('nothing goes online until asked, then the link opens the recap elsewhere',
   await expect(heading(phone)).toHaveText('My recaps');
   await phone.goBack();
   await expect(button(phone, 'Try demo')).toBeVisible();
+});
+
+/** How many chats this device keeps the messages of. */
+const chatsKept = (page: Page) =>
+  page.evaluate(async () => {
+    const names = (await indexedDB.databases()).map(({ name }) => name);
+    if (!names.includes('bestie-recap-messages')) return 0;
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const asked = indexedDB.open('bestie-recap-messages');
+      asked.onsuccess = () => {
+        resolve(asked.result);
+      };
+    });
+    const found = await new Promise<number>((resolve) => {
+      const asked = database.transaction('chats').objectStore('chats').count();
+      asked.onsuccess = () => {
+        resolve(asked.result);
+      };
+    });
+    database.close();
+    return found;
+  });
+
+/** How many of the saved recaps have the figure a later build might have added. */
+const withQuestions = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        JSON.parse(localStorage.getItem('bestie-recap') ?? '{"recaps":[]}') as {
+          recaps: { stats: { questions?: unknown } }[];
+        }
+      ).recaps.filter(({ stats }) => stats.questions !== undefined).length,
+  );
+
+test('the messages go with the link, and the other device counts from them with no login', async ({
+  page,
+}) => {
+  await count(page);
+  await button(page, 'Open on another device').click();
+  await expect(page.getByLabel('Include the messages')).toBeChecked();
+  await expect(page.getByText('can read the whole chat', { exact: false })).toBeVisible();
+  await button(page, 'Make the link').click();
+  await expect(linkField(page)).toHaveValue(/#r=/);
+  await expect(page.getByText('it opens your whole chat', { exact: false })).toBeVisible();
+  const link = await linkField(page).inputValue();
+
+  const laptop = await otherDevice(page);
+  await laptop.goto(link);
+  await expect(laptop.getByText('Its messages come with it', { exact: false })).toBeVisible();
+  // Nothing is written until the tap.
+  expect(await chatsKept(laptop)).toBe(0);
+  await button(laptop, 'Save and watch').click();
+  await expect(card(laptop)).toBeVisible();
+  await expect.poll(() => chatsKept(laptop)).toBe(1);
+
+  // A later build adds a figure: this device fills it in by itself, from what it now has.
+  await laptop.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
+      recaps: { stats: Record<string, unknown> }[];
+    };
+    for (const { stats } of kept.recaps) delete stats['questions'];
+    localStorage.setItem('bestie-recap', JSON.stringify(kept));
+  });
+  await laptop.goto('/');
+  await expect.poll(() => withQuestions(laptop)).toBe(1);
+  await expect(button(laptop, 'My recaps (1)')).toBeVisible();
+});
+
+test('a link made without the messages carries the recap only', async ({ page }) => {
+  await count(page);
+  await button(page, 'Open on another device').click();
+  await page.getByLabel('Include the messages').uncheck();
+  await expect(page.getByText('No messages.', { exact: false })).toBeVisible();
+  await button(page, 'Make the link').click();
+  await expect(linkField(page)).toHaveValue(/#r=/);
+  await expect(page.getByText('it opens your whole chat', { exact: false })).toHaveCount(0);
+  expect(asked).toEqual(['POST /api/recap']);
+
+  const laptop = await otherDevice(page);
+  await openAndSave(laptop, await linkField(page).inputValue());
+  expect(await chatsKept(laptop)).toBe(0);
 });
 
 test('shows the same link again rather than making a second copy', async ({ page }) => {

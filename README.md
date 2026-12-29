@@ -141,7 +141,7 @@ Demo mode needs none. `.env.example` lists the variables for login and the bot.
 site: a browser-only app cannot hide them. `VITE_SHARE_NUMBERS=1` turns on the sending of
 rounded totals, the links to other devices and the notices about both; `pages:build` sets
 it, so leave it out of `.env.local`. `VITE_KEEP_MESSAGES=1` keeps the messages read on the
-user's device (below); set it only for a site with an address of its own.
+user's device (below); `pages:build` sets it too.
 
 ## Privacy design
 
@@ -161,16 +161,20 @@ user's device (below); set it only for a site with an address of its own.
   more. Cloudflare, as the host, sees each visitor's IP address, as any host does. Anyone
   can post made-up rows, so read the figures as indicative.
 - Second, only when someone presses "Open on another device" and then "Make the link": the
-  finished recap (both first names, counts and dates, top emojis and words, never messages)
-  is encrypted in the browser with a new AES-GCM key and the result is kept for up to 12
-  months (database backups up to 30 days more). The key is in the link, after `#`, and is
-  never sent to the Worker, which therefore cannot read the copy. Anyone who has the link
-  can read it and delete it. The device that made the link can delete the copy while that
-  recap is still saved there; a device that opened it can delete it until the page is left.
-  A recap arriving by link is checked field by field, and saved only on a tap. The browser's
-  own history can keep the whole link, key included, so on a shared computer delete the
-  online copy. All this protects against a leaked database, not against a changed site:
-  whoever can publish the site can read anything it handles.
+  finished recap (both first names, counts and dates, top emojis and words) is encrypted in
+  the browser with a new AES-GCM key and the result is kept for up to 12 months (database
+  backups up to 30 days more). Where the device has the messages the recap was counted
+  from, they go too, gzipped and encrypted with the same key, in pieces; a ticked box that
+  can be cleared. The device opening the link counts the recap again from them, so a link
+  made before a new figure existed shows it, with no login and no second reading; saving the
+  recap there keeps the messages there too. The key is in the link, after `#`, and is never
+  sent to the Worker, which therefore cannot read any of it. **Anyone who has such a link
+  can read the whole chat** and delete the copy. The device that made the link can delete it
+  while that recap is still saved there; a device that opened it can delete it until the
+  page is left. A recap arriving by link is checked field by field, messages included, and
+  saved only on a tap. The browser's own history can keep the whole link, key included, so
+  on a shared computer delete the online copy. All this protects against a leaked database,
+  not against a changed site: whoever can publish the site can read anything it handles.
 - The built page carries a Content-Security-Policy that allows its own origin, the five
   `wss://*.web.telegram.org` hosts and WebAssembly (the Telegram library's ciphers). The
   public build also allows the Worker's address.
@@ -178,23 +182,22 @@ user's device (below); set it only for a site with an address of its own.
   counts and dates, top emojis and each one's most used and drawn-out words. Never
   messages. Anyone using the
   same browser can open them; "My recaps" deletes them. No cookies, and nothing is logged.
-- A build with `VITE_KEEP_MESSAGES=1` also keeps the messages it read, so that a recap can
-  be counted again without reading the chat again, and a later build with a new figure can
-  fill it in. They are the text, time, sender and kind of each message of the year, in the
-  browser's IndexedDB, gzipped and encrypted with AES-GCM under a key that cannot be read
-  out of the browser. That keeps readable words off the disk; it does not protect against
-  whoever can run a script on the site's address, who can use the key, and has the login
-  too. They never leave the device. Kept only for chats whose recap is saved and only while
-  the login is kept; "Log out", the unused week, a login Telegram has ended and deleting
-  the recap delete them. A chat with a message set to delete itself is never kept:
-  Telegram's [API terms](https://core.telegram.org/api/terms) forbid keeping such content
-  from disappearing, and the caption of view-once media is not read at all. Each copy is marked with its login and time zone, and is not used under
-  another. Counting again reads only what is newer than the copy, so a message edited or
-  deleted in Telegram since stays in the copy as it was. When a new build has a new figure,
-  saved recaps are counted again from the copies on the next visit; one with no copy is
-  dropped, as before. A figure built from something the copy does not hold, such as
-  reactions, would still need one full reading. The published site does not have this on:
-  it shares its address.
+- A build with `VITE_KEEP_MESSAGES=1`, as `pages:build` makes, also keeps the messages it
+  read, so that a recap can be counted again without reading the chat again, and a later
+  build with a new figure can fill it in. They are the text, time, sender and kind of each
+  message of the year, in the browser's IndexedDB, gzipped and encrypted with AES-GCM under
+  a key that cannot be read out of the browser. That keeps readable words off the disk; it
+  does not protect against whoever can run a script on the site's address, who can use the
+  key and the login too. Kept only for chats whose recap is saved. "Log out", a login
+  Telegram has ended and deleting the recap delete them; the unused week ends the login and
+  leaves them. A chat with a message set to delete itself is never kept: Telegram's
+  [API terms](https://core.telegram.org/api/terms) forbid keeping such content from
+  disappearing, and the caption of view-once media is not read at all. Each copy is marked
+  with its account and time zone. Counting again reads only what is newer than the copy, so
+  a message edited or deleted in Telegram since stays in the copy as it was. When a new
+  build has a new figure, saved recaps are counted again from the copies on the next visit;
+  one with no copy is dropped, as before. A figure built from something the copy does not
+  hold, such as reactions, would still need one full reading.
 - Login reads only: it lists chats, asks for Telegram's most-messaged ranking, reads each
   chat you pick and, if you search, reads your contact list and sends the typed text to
   Telegram's search.
@@ -261,8 +264,7 @@ of that name ([plans](https://docs.github.com/en/get-started/learning-about-gith
 
 1. Build with `PAGES_BASE=/ pnpm --filter @bestie/web pages:build` and publish to that
    repository, built files only.
-2. Set `SITE` in `wrangler.jsonc` to the new address and `pnpm cf:deploy`. To keep read
-   messages on users' devices, add `VITE_KEEP_MESSAGES=1` to the build in step 1.
+2. Set `SITE` in `wrangler.jsonc` to the new address and `pnpm cf:deploy`.
 3. Replace the old site with a page that removes `bestie-recap-login` from localStorage
    and links to the new one. A plain redirect would leave logins behind on the old address.
 
@@ -280,7 +282,9 @@ pnpm cf:deploy
 ```
 
 `SITE` in `wrangler.jsonc` is the only page allowed to talk to it. A totals table made
-before 29 December 2026 needs `worker/add-columns.sql` run once. `pnpm cf:dev` runs the
+before 29 December 2026 needs `worker/add-columns.sql` run once. A database made before
+messages could go with a copy needs `worker/add-parts.sql` run once, then `pnpm cf:db`,
+and both before the new Worker is deployed. `pnpm cf:dev` runs the
 Worker on this computer with a local database. To read the totals:
 
 ```sh
@@ -288,8 +292,10 @@ pnpm exec wrangler d1 execute bestie-recap-stats --remote --command "SELECT * FR
 ```
 
 The free plan allows 500 MB for the database and 100,000 written rows a day. Copies are
-capped at 1,000 a month and 32 KB each. Anyone can post made-up rows or copies up to the
-caps, since the Worker looks at no address.
+capped at 1,000 a month, the recap in each at 32 KB, its messages at about 8 MB, and all
+messages together at 300 MB; past that a link carries the recap only. Anyone can post
+made-up rows or copies up to the caps, since the Worker looks at no address, so a stranger
+could use up the room for messages.
 
 ## Limits
 

@@ -565,10 +565,8 @@ test('counting a chat again asks only for what is new, from messages kept locked
   const [row] = (await storedMessages(page)) ?? [];
   expect(row).toMatchObject({ name: 'Dana', year: 2026, iv: 12 });
   expect(Object.keys(row ?? {}).sort()).toEqual(
-    ['bytes', 'first', 'friend', 'iv', 'login', 'name', 'text', 'timeZone', 'year'],
+    ['account', 'bytes', 'first', 'friend', 'iv', 'name', 'text', 'timeZone', 'year'],
   );
-  // A digest of the login, not the login itself.
-  expect(row?.['login']).not.toContain((await keptLogin(page))?.key);
   // Neither the words of the chat nor the shape they were packed from.
   expect(row?.['text']).not.toMatch(/did you eat|"sender"|"timestamp"/);
 
@@ -577,8 +575,8 @@ test('counting a chat again asks only for what is new, from messages kept locked
   expect(await count(page, 'history')).toBe(pages + 1);
 });
 
-/** Rewrites a plain field of every row, as another login or another zone would have. */
-const spoil = (page: Page, field: 'login' | 'timeZone') =>
+/** Rewrites a plain field of every row, as another account or another zone would have. */
+const spoil = (page: Page, field: 'account' | 'timeZone') =>
   page.evaluate(async (name) => {
     const database = await new Promise<IDBDatabase>((resolve) => {
       const asked = indexedDB.open('bestie-recap-messages');
@@ -591,7 +589,8 @@ const spoil = (page: Page, field: 'login' | 'timeZone') =>
       const asked = store.getAll();
       asked.onsuccess = () => {
         for (const row of asked.result as Record<string, unknown>[]) {
-          store.put({ ...row, [name]: 'Pacific/Apia' });
+          store.delete([row['account'], row['friend']] as number[]);
+          store.put({ ...row, [name]: name === 'account' ? 999 : 'Pacific/Apia' });
         }
         store.transaction.oncomplete = () => {
           resolve();
@@ -602,7 +601,7 @@ const spoil = (page: Page, field: 'login' | 'timeZone') =>
   }, field);
 
 for (const [field, why] of [
-  ['login', 'another login read'],
+  ['account', 'another account read'],
   ['timeZone', 'read in another time zone'],
 ] as const) {
   test(`messages ${why} are not counted in`, async ({ page }) => {
@@ -676,7 +675,7 @@ test('a saved recap from before a figure existed is counted again from kept mess
   expect(await questions()).toEqual(before);
 });
 
-test('someone back after a week has their recaps counted again before the login ends', async ({
+test('after a week away the login ends, and the recaps are still counted again', async ({
   page,
 }) => {
   await toPicker(page);
@@ -704,8 +703,22 @@ test('someone back after a week has their recaps counted again before the login 
       return kept?.recaps.filter(({ stats }) => stats.questions !== undefined).length ?? 0;
     });
   await expect.poll(counted).toBe(2);
-  await expect.poll(() => storedMessages(page)).toBeNull();
-  expect(await keptLogin(page)).toBeNull();
+  await expect.poll(async () => await keptLogin(page)).toBeNull();
+  // The login alone ends: the messages stay with their recaps.
+  expect(await storedMessages(page)).toHaveLength(2);
+});
+
+test('logging in again after the week reads only what is new', async ({ page }) => {
+  await toPicker(page);
+  await countDana(page);
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(1);
+  await alterLogin(page, { usedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });
+  await page.reload();
+  await expect.poll(async () => await keptLogin(page)).toBeNull();
+  await toPicker(page);
+  await countDana(page);
+  // The page was loaded afresh, so these are this visit's alone.
+  expect(await count(page, 'history')).toBe(1);
 });
 
 test('deleting a saved recap deletes its messages', async ({ page }) => {

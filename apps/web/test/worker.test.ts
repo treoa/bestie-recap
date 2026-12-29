@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { computeRecap, sharedNumbers } from '@bestie/core';
 import { createSampleChat } from '@bestie/core/sample';
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_SEALED } from '../src/share/limits.ts';
+import { MAX_PARTS, MAX_SEALED, PART } from '../src/share/limits.ts';
 import * as entry from '../worker/index.ts';
 import worker, { type Env } from '../worker/index.ts';
 import { ORIGIN, SERVER, setUp } from './server.ts';
@@ -140,7 +140,9 @@ describe('locked copies of recaps', () => {
     const { env, copies, rows } = setUp();
     const id = await put(env);
     expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(copies()).toEqual([{ id, month: '2026-12', sealed: good.sealed, eraser: good.check }]);
+    expect(copies()).toEqual([
+      { id, month: '2026-12', sealed: good.sealed, eraser: good.check, pieces: 0 },
+    ]);
     expect(rows()).toEqual([]);
 
     const got = await ask(env, `/${id}`);
@@ -196,11 +198,71 @@ describe('locked copies of recaps', () => {
     expect(rows()).toHaveLength(1);
   });
 
+  const stored = (db: ReturnType<typeof setUp>['db']) =>
+    db.prepare('SELECT n, data FROM parts ORDER BY n').all();
+  const announce = async (env: Env, parts: number) => {
+    const answer = await ask(env, '', JSON.stringify({ ...good, parts }));
+    expect(answer.status).toBe(201);
+    return answer.text();
+  };
+
+  it('takes the pieces a copy announced, once each, and gives them back', async () => {
+    const { db, env } = setUp();
+    const id = await announce(env, 2);
+    expect((await ask(env, `/${id}/part/0`, 'abc')).status).toBe(204);
+    expect((await ask(env, `/${id}/part/1`, 'def')).status).toBe(204);
+    // Nothing is written over, and nothing past what was announced.
+    expect((await ask(env, `/${id}/part/0`, 'zzz')).status).toBe(204);
+    expect((await ask(env, `/${id}/part/2`, 'ghi')).status).toBe(404);
+    expect((await ask(env, `/${'x'.repeat(22)}/part/0`, 'ghi')).status).toBe(404);
+    expect(stored(db)).toEqual([
+      { n: 0, data: 'abc' },
+      { n: 1, data: 'def' },
+    ]);
+    const got = await ask(env, `/${id}/part/1`);
+    expect([got.status, await got.text()]).toEqual([200, 'def']);
+    expect((await ask(env, `/${id}/part/1`, undefined, 'https://other.example')).status).toBe(403);
+
+    expect((await ask(env, `/${id}/delete`, hash('wrong'))).status).toBe(403);
+    expect(stored(db)).toHaveLength(2);
+    expect((await ask(env, `/${id}/delete`, eraser)).status).toBe(204);
+    expect(stored(db)).toEqual([]);
+  });
+
+  it.each([
+    ['text that is not locked data', '<svg>', 400],
+    ['too long a piece', 'a'.repeat(PART + 1), 413],
+  ])('refuses %s as a piece', async (_, data, expected) => {
+    const { db, env } = setUp();
+    const id = await announce(env, 1);
+    expect((await ask(env, `/${id}/part/0`, data)).status).toBe(expected);
+    expect(stored(db)).toEqual([]);
+  });
+
+  it('refuses a copy that announces too many pieces', async () => {
+    const { env, copies } = setUp();
+    for (const parts of [MAX_PARTS + 1, -1, 1.5, '2']) {
+      expect((await ask(env, '', JSON.stringify({ ...good, parts }))).status).toBe(400);
+    }
+    expect(copies()).toEqual([]);
+  });
+
+  it('clears away a copy whose pieces never all came', async () => {
+    const { db, env, copies } = setUp();
+    const whole = await announce(env, 1);
+    await ask(env, `/${whole}/part/0`, 'abc');
+    const half = await announce(env, 2);
+    await ask(env, `/${half}/part/0`, 'def');
+    await worker.scheduled(null, env);
+    expect(copies().map((copy) => copy['id'])).toEqual([whole]);
+    expect(stored(db)).toEqual([{ n: 0, data: 'abc' }]);
+  });
+
   it('deletes copies that are twelve months old', async () => {
     const { db, env } = setUp();
     for (const age of [0, 11, 12]) {
       db.exec(
-        `INSERT INTO recaps VALUES ('${age}', strftime('%Y-%m', 'now', '-${age} months'), 's', 'e')`,
+        `INSERT INTO recaps VALUES ('${age}', strftime('%Y-%m', 'now', '-${age} months'), 's', 'e', 0)`,
       );
     }
     await worker.scheduled(null, env);

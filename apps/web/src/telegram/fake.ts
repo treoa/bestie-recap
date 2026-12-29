@@ -121,6 +121,7 @@ export function connect(): Gateway {
       return Promise.resolve();
     },
     myName: () => 'Aida',
+    myId: () => 1,
     async *friends() {
       note('friends');
       await Promise.resolve();

@@ -16,6 +16,8 @@ export const en: Dictionary = {
     privacyTitle: 'Private by design',
     privacy: {
       chat: 'Your messages are counted in your own browser and are never sent to us.',
+      chatLinked:
+        'Your messages are counted in your own browser. They reach us only if you make a link that includes them, locked so that we cannot read them.',
       noServer: 'No server of ours, no analytics, no ads.',
       totals:
         'For analytics, each new recap sends us rounded totals for the two of you: no messages, words or names. No ads.',
@@ -78,6 +80,11 @@ export const en: Dictionary = {
     note: 'This puts a locked copy of the recap online for up to 12 months: both names, the counts with their dates and times, your time zone, top emojis and top words. No messages. We cannot read it; anyone who has the link can. Database backups keep a deleted copy for up to 30 days more.',
     make: 'Make the link',
     making: 'Making the link…',
+    noteWithMessages:
+      'This puts a locked copy online for up to 12 months: the recap and the messages it was counted from, so your other devices can open it and show new figures later. We cannot read it; anyone who has the link can read the whole chat. Database backups keep a deleted copy for up to 30 days more.',
+    include: 'Include the messages',
+    keepPrivate: 'Do not pass this link on: it opens your whole chat.',
+    without: 'The messages did not fit, so this link carries the recap only.',
     ready: 'Open this link on your phone or laptop.',
     field: 'Link to this recap',
     copy: 'Copy link',
@@ -97,6 +104,7 @@ export const en: Dictionary = {
     working: 'One moment…',
     found: (names, messages) => `${names}: ${messages} messages.`,
     saves: 'Saving keeps it under My recaps on this device.',
+    bringsMessages: 'Its messages come with it, and saving keeps them here too, locked.',
     replaces: (messages) =>
       `Saving replaces the recap of this chat already on this device (${messages} messages).`,
     pushesOut: 'Saving pushes out the oldest recap on this device.',

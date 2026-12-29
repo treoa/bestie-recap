@@ -21,7 +21,8 @@ export interface Saved {
   friend: string;
   stats: RecapStats;
   /** The locked copy this device put online, and the `savedAt` of the count it holds. */
-  online?: { link: string; of: number };
+  /** With `whole`, the copy carries the messages too. */
+  online?: { link: string; of: number; whole?: boolean };
 }
 
 /** An entry as it was written, in whatever shape an earlier build gave it. */
@@ -210,6 +211,15 @@ export function forget(entry: Saved): boolean {
   supersede(entry);
   prune();
   return done;
+}
+
+/** A link that opens the whole chat must not stay behind for whoever uses the browser next. */
+export function forgetWholeLinks(): void {
+  const recaps = listSaved();
+  if (!recaps.some((entry) => entry.online?.whole)) return;
+  write(
+    recaps.map(({ online, ...entry }) => (online && !online.whole ? { ...entry, online } : entry)),
+  );
 }
 
 export function forgetAll(): boolean {

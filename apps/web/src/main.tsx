@@ -5,7 +5,6 @@ import { en } from './i18n/en.ts';
 import { forgetAllMessages, keepsMessages } from './messages.ts';
 import { dropSetAside } from './saved.ts';
 import './styles.css';
-import { keptLogin } from './telegram/kept-login.ts';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
@@ -17,10 +16,11 @@ if (window.top !== window.self) {
 } else {
   // React would otherwise log what it catches, and an error here could quote the chat.
   const silent = () => {};
-  // Messages live only as long as the login they were read with, and only in a build that
-  // keeps them: one turned off again leaves nothing behind.
-  if (!keepsMessages || !keptLogin()) void forgetAllMessages();
-  if (!keepsMessages) dropSetAside();
+  // A build that keeps no messages, after one that did, leaves nothing behind.
+  if (!keepsMessages) {
+    void forgetAllMessages();
+    dropSetAside();
+  }
   createRoot(root, { onCaughtError: silent, onUncaughtError: silent }).render(
     <StrictMode>
       <App />

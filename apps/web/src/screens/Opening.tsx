@@ -6,6 +6,7 @@ import { createCardContext } from '../cards/context.ts';
 import { describeCard, renderCard } from '../cards/index.ts';
 import type { Recap } from '../demo.ts';
 import type { Dictionary } from '../i18n/dictionary.ts';
+import { remember, type Kept } from '../messages.ts';
 import { isFull, keep, savedCopy, savedFor, toRecap } from '../saved.ts';
 import type { Shared } from '../share/check.ts';
 import { fetchShared, type Fetched } from '../share/link.ts';
@@ -57,15 +58,21 @@ export function Opening({
   onBack: () => void;
 }) {
   const [why, setWhy] = useState<Why | null>(null);
-  const [found, setFound] = useState<Recap | null>(null);
+  const [found, setFound] = useState<{ recap: Recap; kept?: Kept | undefined } | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  /** The messages that came along are kept only beside a saved recap. */
+  const keepMessages = (kept: Kept | undefined) => {
+    if (kept) void remember({ ...kept.chat, brought: true }, kept.messages);
+  };
 
   const arrived = useEffectEvent((got: Fetched) => {
     const recap = got.ok ? drawable(got.recap, t) : null;
-    if (!recap) setWhy(got.ok ? 'unreadable' : got.why);
-    // Already here: nothing to ask and nothing to write.
-    else if (savedCopy(recap)) onStory({ ...recap, kept: true });
-    else setFound(recap);
+    if (!got.ok || !recap) setWhy(got.ok ? 'unreadable' : got.why);
+    // Already here: nothing to ask.
+    else if (savedCopy(recap)) {
+      onStory({ ...recap, kept: true });
+    } else setFound({ recap, kept: got.kept });
   });
 
   useEffect(() => {
@@ -78,7 +85,7 @@ export function Opening({
     };
   }, [link, attempt]);
 
-  const earlier = found && savedFor(found);
+  const earlier = found && savedFor(found.recap);
   const number = (value: number) => value.toLocaleString(t.locale);
 
   return (
@@ -96,7 +103,10 @@ export function Opening({
       {found ? (
         <>
           <p className="lead">
-            {t.opening.found(t.card.names(found.me, found.friend), number(found.stats.total))}
+            {t.opening.found(
+              t.card.names(found.recap.me, found.recap.friend),
+              number(found.recap.stats.total),
+            )}
           </p>
           <p>
             {earlier
@@ -105,11 +115,14 @@ export function Opening({
                 ? t.opening.pushesOut
                 : t.opening.saves}
           </p>
+          {found.kept && <p className="hint">{t.opening.bringsMessages}</p>}
           <button
             type="button"
             className="button primary"
             onClick={() => {
-              onStory({ ...found, kept: keep(found) });
+              const kept = keep(found.recap);
+              if (kept) keepMessages(found.kept);
+              onStory({ ...found.recap, kept });
             }}
           >
             {t.opening.save}
@@ -118,7 +131,7 @@ export function Opening({
             type="button"
             className="button secondary"
             onClick={() => {
-              onStory({ ...found, kept: false });
+              onStory({ ...found.recap, kept: false });
             }}
           >
             {t.opening.once}

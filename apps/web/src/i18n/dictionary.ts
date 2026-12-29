@@ -30,6 +30,7 @@ export interface Dictionary {
     loggedInAs: (name: string) => string;
     privacy: {
       chat: string;
+      chatLinked: string;
       /** In a copy of the site with no server behind it. */
       noServer: string;
       /** In one that keeps rounded totals. */
@@ -80,6 +81,10 @@ export interface Dictionary {
     note: string;
     make: string;
     making: string;
+    noteWithMessages: string;
+    include: string;
+    keepPrivate: string;
+    without: string;
     ready: string;
     field: string;
     copy: string;
@@ -100,6 +105,7 @@ export interface Dictionary {
     working: string;
     found: (names: string, messages: string) => string;
     saves: string;
+    bringsMessages: string;
     replaces: (messages: string) => string;
     pushesOut: string;
     save: string;

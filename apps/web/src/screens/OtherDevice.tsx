@@ -3,13 +3,26 @@
 
 import { useState } from 'react';
 import type { Dictionary } from '../i18n/dictionary.ts';
+import { keptFor, type Kept } from '../messages.ts';
 import { savedCopy, setOnline } from '../saved.ts';
 import type { Shared } from '../share/check.ts';
-import { fetchShared, putOnline, takeOffline } from '../share/link.ts';
+import { putOnline, stillOnline, takeOffline } from '../share/link.ts';
+
+interface Ready {
+  at: 'ready';
+  link: string;
+  copied: boolean;
+  problem: boolean;
+  unkept: boolean;
+  /** The copy carries the messages. */
+  whole: boolean;
+  /** They were meant to, and did not fit. */
+  left: boolean;
+}
 
 type State =
   | { at: 'closed' | 'checking' | 'ask' | 'making' | 'erased' }
-  | { at: 'ready'; link: string; copied: boolean; problem: boolean; unkept: boolean }
+  | Ready
   | { at: 'failed'; why: 'full' | 'refused' | 'offline' };
 
 const address = (link: string) => `${location.origin}${location.pathname}#${link}`;
@@ -26,24 +39,26 @@ export function OtherDevice({
 }) {
   const [state, setState] = useState<State>({ at: 'closed' });
   const words = t.other;
-  const show = (link: string, unkept = false) => {
-    setState({ at: 'ready', link, copied: false, problem: false, unkept });
+  // The messages this recap was counted from, where this device has them.
+  const [kept, setKept] = useState<Kept | null>(null);
+  const [include, setInclude] = useState(true);
+  const show = (link: string, unkept: boolean, whole: boolean, left = false) => {
+    setState({ at: 'ready', link, copied: false, problem: false, unkept, whole, left });
   };
+  const lookUp = () => keptFor(recap.friend, recap.stats.firstMessage?.timestamp ?? null);
 
   const open = async () => {
     // A copy already made of this very count is shown again rather than made twice.
     const entry = savedCopy(recap);
     const made = entry?.online?.of === entry?.savedAt ? entry?.online?.link : undefined;
     const known = made ?? arrived;
-    if (!known) {
-      setState({ at: 'ask' });
-      return;
-    }
     setState({ at: 'checking' });
-    const there = await fetchShared(known);
+    const found = await lookUp();
+    setKept(found);
     // It may have been deleted from the other device.
-    if (there.ok || there.why === 'offline') show(known, !made);
-    else setState({ at: 'ask' });
+    if (!known || (await stillOnline(known)) === 'gone') setState({ at: 'ask' });
+    // Whether a link that arrived brought messages shows in whether they are here now.
+    else show(known, !made, made ? entry?.online?.whole === true : true);
   };
 
   const make = async () => {
@@ -57,22 +72,24 @@ export function OtherDevice({
       }
       setOnline(entry, undefined);
     }
-    const sent = await putOnline(recap);
+    const carried = include && kept ? kept : undefined;
+    const sent = await putOnline(recap, carried);
     if (!sent.ok) {
       setState({ at: 'failed', why: sent.why });
       return;
     }
-    const noted = entry ? setOnline(entry, { link: sent.link, of: entry.savedAt }) : false;
-    show(sent.link, !noted);
+    const { link, withMessages: whole } = sent;
+    const noted = entry ? setOnline(entry, { link, of: entry.savedAt, whole }) : false;
+    show(link, !noted, whole, carried !== undefined && !whole);
   };
 
-  const erase = async (link: string, unkept: boolean) => {
-    if (!(await takeOffline(link))) {
-      setState({ at: 'ready', link, copied: false, problem: true, unkept });
+  const erase = async (ready: Ready) => {
+    if (!(await takeOffline(ready.link))) {
+      setState({ ...ready, copied: false, problem: true });
       return;
     }
     const entry = savedCopy(recap);
-    if (entry?.online?.link === link) setOnline(entry, undefined);
+    if (entry?.online?.link === ready.link) setOnline(entry, undefined);
     setState({ at: 'erased' });
   };
 
@@ -134,6 +151,8 @@ export function OtherDevice({
             )}
           </div>
           <p className="hint">{words.hint}</p>
+          {state.whole && <p className="hint">{words.keepPrivate}</p>}
+          {state.left && <p className="hint">{words.without}</p>}
           {state.unkept && <p className="hint">{words.unkept}</p>}
           {state.problem && (
             <p className="trouble" role="alert">
@@ -144,7 +163,7 @@ export function OtherDevice({
             type="button"
             className="link"
             onClick={() => {
-              void erase(state.link, state.unkept);
+              void erase(state);
             }}
           >
             {words.erase}
@@ -154,7 +173,20 @@ export function OtherDevice({
         <p role="status">{words.erased}</p>
       ) : (
         <>
-          <p>{words.note}</p>
+          <p>{kept && include ? words.noteWithMessages : words.note}</p>
+          {kept && (
+            <label className="choice">
+              <input
+                type="checkbox"
+                checked={include}
+                disabled={state.at === 'making'}
+                onChange={(event) => {
+                  setInclude(event.target.checked);
+                }}
+              />
+              <span>{words.include}</span>
+            </label>
+          )}
           {state.at === 'failed' && (
             <p className="trouble" role="alert">
               {words[state.why]}

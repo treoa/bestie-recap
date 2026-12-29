@@ -13,7 +13,7 @@ import { Story } from './screens/Story.tsx';
 import { isLink } from './share/link.ts';
 import { configured } from './telegram/config.ts';
 import { countAgain, forgetAllMessages, keepsMessages } from './messages.ts';
-import { recountSaved } from './saved.ts';
+import { forgetWholeLinks, recountSaved } from './saved.ts';
 import { forgetLogin, keptLogin, unused } from './telegram/kept-login.ts';
 import { loadGateway } from './telegram/load.ts';
 import { endKept, type Farewell } from './telegram/session.ts';
@@ -203,6 +203,7 @@ export function App() {
   const logOut = () => {
     const kept = keptLogin();
     forgetLogin();
+      forgetWholeLinks();
     void forgetAllMessages();
     setLoggedIn(false);
     // Login screens that are open end their own login as they go, its key being off the
@@ -219,16 +220,11 @@ export function App() {
   // What an earlier build saved is counted again from the kept messages. After the first
   // paint: a slow or stuck database must not hold up the page.
   const [, setRecounted] = useState(0);
-  const recounting = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!keepsMessages) return;
-    // The login as it was on arrival marks the messages as ours, even if it now expires.
-    const key = keptLogin()?.key;
-    recounting.current = recountSaved((name, first) => countAgain(name, first, key)).then(
-      (back) => {
-        if (back) setRecounted((times) => times + 1);
-      },
-    );
+    void recountSaved(countAgain).then((back) => {
+      if (back) setRecounted((times) => times + 1);
+    });
   }, []);
 
   // A login left unused is ended the next time the site is opened.
@@ -236,9 +232,9 @@ export function App() {
     const soon = setTimeout(() => {
       const kept = keptLogin();
       if (!kept || !unused(kept)) return;
+      // The login alone: what was read stays with its recaps, for when they are back.
       forgetLogin();
-      // Only once what had to be counted from them has been.
-      void recounting.current.finally(() => void forgetAllMessages());
+      forgetWholeLinks();
       watchLogout(endKept(loadGateway, kept.key));
     }, 0);
     return () => {

@@ -4,7 +4,7 @@
 // origin and body and nothing else about it, stores no address, and logs nothing.
 
 import { SHARED_FIELDS, readSharedNumbers, type SharedNumbers } from '@bestie/core';
-import { MAX_SEALED } from '../src/share/limits.ts';
+import { MAX_PARTS, MAX_SEALED, PART } from '../src/share/limits.ts';
 
 /** The two bindings in wrangler.jsonc, as far as they are used here. */
 interface Statement {
@@ -30,6 +30,8 @@ type Answer = [status: number, text?: string];
 const ROWS_A_MONTH = 10_000;
 const COPIES_A_MONTH = 1_000;
 const MAX_TOTALS = 1024;
+// What all the copies' messages may take, which leaves the database room for the rest.
+const MAX_STORED = 300_000_000;
 
 // A running count, so that a post reads one row and not the whole month. It stops one past
 // the limit, after which a post writes nothing.
@@ -41,7 +43,16 @@ const columns = ['month', ...SHARED_FIELDS];
 const INSERT =
   `INSERT INTO totals (${columns.join(', ')}) ` +
   `SELECT ${columns.map(() => '?').join(', ')} ${WITHIN}`;
-const KEEP_COPY = `INSERT INTO recaps (id, month, sealed, eraser) SELECT ?, ?, ?, ? ${WITHIN}`;
+const KEEP_COPY =
+  `INSERT INTO recaps (id, month, sealed, eraser, pieces) SELECT ?, ?, ?, ?, ? ${WITHIN}`;
+const STORED = 'SELECT COALESCE(SUM(LENGTH(data)), 0) AS used FROM parts';
+// One of each number the copy announced, and none once the room is gone.
+const KEEP_PART =
+  'INSERT OR IGNORE INTO parts (id, n, data) SELECT ?, ?, ? ' +
+  'WHERE EXISTS (SELECT 1 FROM recaps WHERE id = ? AND pieces > ?) ' +
+  `AND (${STORED}) <= ?`;
+// Pieces whose copy is gone.
+const STRAY = 'DELETE FROM parts WHERE id NOT IN (SELECT id FROM recaps)';
 // '<=', so that nothing is ever kept for longer than twelve months.
 const OLD = "WHERE month <= strftime('%Y-%m', 'now', '-12 months')";
 
@@ -106,16 +117,25 @@ async function keepCopy(request: Request, env: Env): Promise<Answer> {
   // The copy and, around it, the hash that guards deletion.
   const body = await readShort(request, MAX_SEALED + 200);
   if (body === null) return [413];
-  const given = parse(body) as { sealed?: unknown; check?: unknown } | null;
-  const { sealed, check } = given ?? {};
+  const given = parse(body) as { sealed?: unknown; check?: unknown; parts?: unknown } | null;
+  // A page from before messages could go with a copy announces no pieces.
+  const { sealed, check, parts = 0 } = given ?? {};
   if (
     typeof sealed !== 'string' ||
     sealed.length > MAX_SEALED ||
     !/^[A-Za-z0-9_-]+$/.test(sealed) ||
     typeof check !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(check)
+    !/^[0-9a-f]{64}$/.test(check) ||
+    typeof parts !== 'number' ||
+    !Number.isInteger(parts) ||
+    parts < 0 ||
+    parts > MAX_PARTS
   ) {
     return [400];
+  }
+  if (parts > 0) {
+    const used = Number((await env.DB.prepare(STORED).first())?.['used']);
+    if (used + parts * PART > MAX_STORED) return [507];
   }
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const id = btoa(String.fromCharCode(...bytes))
@@ -126,7 +146,7 @@ async function keepCopy(request: Request, env: Env): Promise<Answer> {
   const counter = `copies:${month}`;
   await env.DB.batch([
     env.DB.prepare(COUNT).bind(counter, COPIES_A_MONTH),
-    env.DB.prepare(KEEP_COPY).bind(id, month, sealed, check, counter, COPIES_A_MONTH),
+    env.DB.prepare(KEEP_COPY).bind(id, month, sealed, check, parts, counter, COPIES_A_MONTH),
   ]);
   return (await exists(env, id)) ? [201, id] : [503];
 }
@@ -136,12 +156,34 @@ async function giveCopy(env: Env, id: string): Promise<Answer> {
   return typeof row?.['sealed'] === 'string' ? [200, row['sealed']] : [404];
 }
 
+/** Takes one piece of a copy's messages. */
+async function keepPart(request: Request, env: Env, id: string, n: number): Promise<Answer> {
+  const data = await readShort(request, PART);
+  if (data === null) return [413];
+  if (!/^[A-Za-z0-9_-]+$/.test(data)) return [400];
+  await env.DB.prepare(KEEP_PART)
+    .bind(id, n, data, id, n, MAX_STORED - data.length)
+    .run();
+  const kept = await env.DB.prepare('SELECT 1 AS found FROM parts WHERE id = ? AND n = ?')
+    .bind(id, n)
+    .first();
+  return kept ? [204] : [404];
+}
+
+async function givePart(env: Env, id: string, n: number): Promise<Answer> {
+  const row = await env.DB.prepare('SELECT data FROM parts WHERE id = ? AND n = ?')
+    .bind(id, n)
+    .first();
+  return typeof row?.['data'] === 'string' ? [200, row['data']] : [404];
+}
+
 async function eraseCopy(request: Request, env: Env, id: string): Promise<Answer> {
   const eraser = await readShort(request, 64);
   if (eraser === null) return [413];
-  await env.DB.prepare('DELETE FROM recaps WHERE id = ? AND eraser = ?')
-    .bind(id, await sha256(eraser))
-    .run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM recaps WHERE id = ? AND eraser = ?').bind(id, await sha256(eraser)),
+    env.DB.prepare(STRAY),
+  ]);
   // Still there: the one asking did not hold the link.
   return (await exists(env, id)) ? [403] : [204];
 }
@@ -149,12 +191,17 @@ async function eraseCopy(request: Request, env: Env, id: string): Promise<Answer
 async function answer(request: Request, env: Env, path: string): Promise<Answer> {
   // A browser says which page asks. Only our own may.
   if (request.headers.get('origin') !== new URL(env.SITE).origin) return [403];
-  const [, id, erase] = /^\/api\/recap\/([A-Za-z0-9_-]{22})(\/delete)?$/.exec(path) ?? [];
+  const [, id, erase, part] =
+    /^\/api\/recap\/([A-Za-z0-9_-]{22})(?:(\/delete)|\/part\/(\d{1,2}))?$/.exec(path) ?? [];
   const posted = request.method === 'POST';
   if (path === '/api/stats') return posted ? keepTotals(request, env) : [405];
   if (path === '/api/recap') return posted ? keepCopy(request, env) : [405];
   if (!id) return [404];
   if (erase) return posted ? eraseCopy(request, env, id) : [405];
+  if (part !== undefined) {
+    if (posted) return keepPart(request, env, id, Number(part));
+    return request.method === 'GET' ? givePart(env, id, Number(part)) : [405];
+  }
   return request.method === 'GET' ? giveCopy(env, id) : [405];
 }
 
@@ -174,5 +221,10 @@ export default {
   async scheduled(_controller: unknown, env: Env): Promise<void> {
     await env.DB.prepare(`DELETE FROM totals ${OLD}`).run();
     await env.DB.prepare(`DELETE FROM recaps ${OLD}`).run();
+    // A copy whose upload was never finished opens nowhere.
+    await env.DB.prepare(
+      'DELETE FROM recaps WHERE pieces > (SELECT COUNT(*) FROM parts WHERE parts.id = recaps.id)',
+    ).run();
+    await env.DB.prepare(STRAY).run();
   },
 };

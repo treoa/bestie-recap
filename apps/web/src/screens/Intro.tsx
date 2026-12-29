@@ -26,7 +26,7 @@ export function Intro({
   onSaved: () => void;
 }) {
   const heading = useFocusOnMount<HTMLHeadingElement>();
-  const { chat, noServer, totals, logout, saved, messages } = t.intro.privacy;
+  const { chat, chatLinked, noServer, totals, logout, saved, messages } = t.intro.privacy;
   const kept = listSaved().length;
   return (
     <main className="page">
@@ -71,7 +71,8 @@ export function Intro({
         <h2 id="privacy-title">{t.intro.privacyTitle}</h2>
         <ul>
           {[
-            chat,
+            // A link can carry messages only where the build both keeps them and makes links.
+            keepsMessages && sharing ? chatLinked : chat,
             sharing ? totals : noServer,
             logout,
             saved,

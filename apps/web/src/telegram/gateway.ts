@@ -127,6 +127,8 @@ export interface Gateway {
   checkLogin(): Promise<void>;
   /** The signed-in user's first name. */
   myName(): string;
+  /** The account's number, known once signed in or checked. */
+  myId(): number;
   /**
    * People with a private chat that has messages since `since`, in batches: the main list
    * newest first, then the archive.

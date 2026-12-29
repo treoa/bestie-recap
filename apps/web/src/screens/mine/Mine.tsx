@@ -13,7 +13,7 @@ import {
   recall,
   remember,
 } from '../../messages.ts';
-import { keep } from '../../saved.ts';
+import { forgetWholeLinks, keep } from '../../saved.ts';
 import { sendNumbers, sharing } from '../../share/numbers.ts';
 import {
   GatewayError,
@@ -384,7 +384,8 @@ export default function Mine({
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       // The login doing the reading, so that what it read is kept as its own.
       const login = keptLogin()?.key;
-      const known = await recall(friend.id, YEAR, timeZone);
+      const account = gateway.myId();
+      const known = await recall(account, friend.id, YEAR, timeZone);
       const read: Kept = { messages: [], temporary: false };
       const stats = await readYear(
         gateway,
@@ -426,11 +427,15 @@ export default function Mine({
       let messagesKept = false;
       if (saved && current().kept && login !== undefined && !read.temporary) {
         const first = stats.firstMessage?.timestamp ?? null;
-        const chat = { friend: friend.id, year: YEAR, name: recap.friend, first, timeZone };
-        messagesKept = await remember(chat, login, read.messages);
+        const name = recap.friend;
+        const chat = { account, friend: friend.id, year: YEAR, name, first, timeZone };
+        // Only while this login is still the one kept.
+        messagesKept = await remember(chat, read.messages, () => keptLogin()?.key === login);
       }
       // An older copy must not outlast a reading that was not kept in its place.
-      if (!messagesKept) await forgetMessages((chat) => chat.friend === friend.id);
+      if (!messagesKept) {
+        await forgetMessages((chat) => chat.account === account && chat.friend === friend.id);
+      }
       if (gone()) return;
       setStep({
         at: 'done',
@@ -466,6 +471,7 @@ export default function Mine({
     const stored = keptLogin();
     forgetLogin();
     void forgetAllMessages();
+    forgetWholeLinks();
     // Another tab may have logged in since this one did: that login is ended too.
     if (stored && !session.current?.holds(stored.key)) {
       onLogout(endKept(loadGateway, stored.key));

@@ -290,6 +290,7 @@ export function createGateway(
   // What a sign-in step needs from the one before. Held here, never shown or stored.
   let pending: { phone: string; hash: string; route: CodeRoute } | null = null;
   let me = '';
+  let myId = 0;
   const peers = new Map<number, tl.TypeInputPeer>();
 
   const describe = (phone: string, sent: TelegramSentCode): SentCode => {
@@ -432,6 +433,7 @@ export function createGateway(
           }),
         ]);
         me = user.firstName;
+        myId = user.id;
         return 'signed-in';
       } catch (error) {
         // Our own time limit, however the library reported being stopped.
@@ -460,6 +462,7 @@ export function createGateway(
         }, AUTH_TIMEOUT_MS);
         if ('phoneCodeHash' in sent) return describe(phone, sent);
         me = sent.firstName;
+        myId = sent.id;
         return 'signed-in';
       } catch (error) {
         const failure = toGatewayError(error);
@@ -512,6 +515,7 @@ export function createGateway(
           return authorization.user;
         }, AUTH_TIMEOUT_MS);
         me = 'firstName' in user ? (user.firstName ?? '') : '';
+        myId = user.id;
         return 'signed-in';
       } catch (error) {
         if (error instanceof GatewayError && error.code === 'SESSION_PASSWORD_NEEDED') {
@@ -532,6 +536,7 @@ export function createGateway(
         AUTH_TIMEOUT_MS,
       );
       me = user.firstName;
+      myId = user.id;
     },
 
     exportLogin: () => client.exportSession(),
@@ -555,9 +560,11 @@ export function createGateway(
     async checkLogin() {
       const user = await timed(() => getMe(client), AUTH_TIMEOUT_MS);
       me = user.firstName;
+      myId = user.id;
     },
 
     myName: () => me,
+    myId: () => myId,
 
     async *friends(since) {
       let batch: Friend[] = [];
@@ -732,6 +739,7 @@ export function createGateway(
       contacts = null;
       pending = null;
       me = '';
+      myId = 0;
       await client.destroy();
     },
   };

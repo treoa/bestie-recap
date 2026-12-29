@@ -1,15 +1,16 @@
 // The messages read from a chat, kept on this device so that a recap can be counted again
 // without reading it from Telegram again: for a new kind of figure, or the messages since.
-// They never leave the device. They are packed and locked with a key the browser will not
-// hand out, so the database holds no readable words; whatever can run as this page can
-// still read them. They go with the login. Lint allows IndexedDB here alone.
+// They leave it only inside a locked copy somebody asks for (share/link.ts). They are packed
+// and locked with a key the browser will not hand out, so the database holds no readable
+// words; whatever can run as this page can still read them. Log out deletes them, and so
+// does deleting their recap. Lint allows IndexedDB here alone.
 
 import { computeRecap, type Message, type RecapStats } from '@bestie/core';
-import { keptLogin } from './telegram/kept-login.ts';
+import { pack, unpack } from './pack.ts';
 
 /**
- * Only a copy of the site with an address of its own keeps them: on a shared one every
- * other page could read them (README).
+ * Only a build that says so keeps them: every page at the site's address could use them
+ * (README).
  */
 export const keepsMessages: boolean =
   import.meta.env.MODE === 'fake' || import.meta.env.VITE_KEEP_MESSAGES === '1';
@@ -17,18 +18,24 @@ export const keepsMessages: boolean =
 const DATABASE = 'bestie-recap-messages';
 
 export interface Chat {
-  /** The friend's Telegram id. */
+  /** The Telegram ids of whose account read it and of who it is with. */
+  account: number;
   friend: number;
   year: number;
   /** The friend's first name and the year's first message, which a saved recap also has. */
   name: string;
   first: number | null;
   timeZone: string;
+  /** Came by a link, which anyone can make: never built on by a later reading. */
+  brought?: boolean;
+}
+
+export interface Kept {
+  chat: Chat;
+  messages: Message[];
 }
 
 interface Row extends Chat {
-  /** A digest of the login that read them: another account's are never counted in. */
-  login: string;
   iv: Uint8Array<ArrayBuffer>;
   data: ArrayBuffer;
 }
@@ -71,7 +78,7 @@ const done = <T>(request: IDBRequest<T>) =>
 async function using<T>(work: (database: IDBDatabase) => Promise<T>): Promise<T> {
   const asked = indexedDB.open(DATABASE, 1);
   asked.onupgradeneeded = () => {
-    asked.result.createObjectStore('chats', { keyPath: 'friend' });
+    asked.result.createObjectStore('chats', { keyPath: ['account', 'friend'] });
     asked.result.createObjectStore('lock');
   };
   const database = await done(asked);
@@ -99,52 +106,40 @@ async function lock(database: IDBDatabase): Promise<CryptoKey> {
   return made;
 }
 
-async function digest(key: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-  return new Uint8Array(hash).join('.');
-}
-
-async function loggedInAs(): Promise<string | null> {
-  const key = keptLogin()?.key;
-  return key === undefined ? null : digest(key);
-}
-
-async function open(database: IDBDatabase, { iv, data }: Row): Promise<Message[]> {
+async function open(database: IDBDatabase, { iv, data }: Row): Promise<Message[] | null> {
   const packed = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv },
     await lock(database),
     data,
   );
-  const unpacked = new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-  return (await new Response(unpacked).json()) as Message[];
+  return unpack(packed);
 }
 
 /**
- * Keeps what the login with this key read from a chat, newest first, in place of what was
- * kept before. True when it is on the device.
+ * Keeps what was read from a chat, newest first, in place of what was kept before, unless
+ * `wanted` says no by the time it is ready. True when it is on the device.
  */
 export function remember(
   chat: Chat,
-  key: string,
   messages: readonly Message[],
+  wanted: () => boolean = () => true,
 ): Promise<boolean> {
   if (!keepsMessages) return Promise.resolve(false);
   return inTurn(
     () =>
       using(async (database) => {
-        const text = new Blob([JSON.stringify(messages)]).stream();
-        const packed = await new Response(
-          text.pipeThrough(new CompressionStream('gzip')),
-        ).arrayBuffer();
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const data = await crypto.subtle.encrypt(
           { name: 'AES-GCM', iv },
           await lock(database),
-          packed,
+          await pack(messages),
         );
-        const login = await digest(key);
+        const before = await done(
+          chats(database).get([chat.account, chat.friend]) as IDBRequest<Row | undefined>,
+        );
+        if (chat.brought && before && !before.brought) return false;
         // Logged out meanwhile, here or in another tab: nothing more is put on the device.
-        if (keptLogin()?.key !== key) return false;
+        if (!wanted()) return false;
         const store = chats(database, 'readwrite');
         // Not true until it is committed: a full disk can still undo a request that worked.
         const written = new Promise<boolean>((resolve, reject) => {
@@ -155,7 +150,7 @@ export function remember(
             reject(new Error('storage'));
           };
         });
-        store.put({ ...chat, login, iv, data } satisfies Row);
+        store.put({ ...chat, iv, data } satisfies Row);
         return written;
       }),
     false,
@@ -163,42 +158,60 @@ export function remember(
 }
 
 /**
- * What is kept from this chat, newest first. Empty when there is nothing, or it was read by
- * another login or in another time zone, where the year began at another hour.
+ * What is kept from this chat, newest first. Empty when there is nothing, or it was read in
+ * another time zone, where the year began at another hour.
  */
-export function recall(friend: number, year: number, timeZone: string): Promise<Message[]> {
+export function recall(
+  account: number,
+  friend: number,
+  year: number,
+  timeZone: string,
+): Promise<Message[]> {
   if (!keepsMessages) return Promise.resolve([]);
   return inTurn(
     () =>
       using(async (database) => {
-        const row = await done(chats(database).get(friend) as IDBRequest<Row | undefined>);
-        if (row?.year !== year || row.timeZone !== timeZone) return [];
-        return row.login === (await loggedInAs()) ? open(database, row) : [];
+        const row = await done(chats(database).get([account, friend]) as IDBRequest<Row | undefined>);
+        if (row?.year !== year || row.timeZone !== timeZone || row.brought) return [];
+        return (await open(database, row)) ?? [];
       }),
     [],
   );
 }
 
-/**
- * The figures of a saved recap counted afresh from the messages the login with `key` read,
- * 'none' without any for it.
- */
+const find = async (database: IDBDatabase, name: string, first: number | null) =>
+  (await rows(database)).find((kept) => kept.name === name && kept.first === first);
+
+/** What is kept for a saved recap, to go with a copy of it. Null when there is nothing. */
+export function keptFor(name: string, first: number | null): Promise<Kept | null> {
+  if (!keepsMessages) return Promise.resolve(null);
+  return inTurn<Kept | null>(
+    () =>
+      using(async (database) => {
+        const row = await find(database, name, first);
+        const messages = row && (await open(database, row));
+        if (!row || !messages) return null;
+        const { account, friend, year, timeZone } = row;
+        return { chat: { account, friend, year, name, first, timeZone }, messages };
+      }),
+    null,
+  );
+}
+
+/** The figures of a saved recap counted afresh, 'none' without messages for it. */
 export function countAgain(
   name: string,
   first: number | null,
-  key: string | undefined,
 ): Promise<RecapStats | 'none' | 'failed'> {
   if (!keepsMessages) return Promise.resolve('none');
   return inTurn<RecapStats | 'none' | 'failed'>(
     () =>
       using(async (database) => {
-        const login = key === undefined ? null : await digest(key);
-        const row = (await rows(database)).find(
-          (kept) => kept.login === login && kept.name === name && kept.first === first,
-        );
-        if (!row) return 'none';
+        const row = await find(database, name, first);
+        const messages = row && (await open(database, row));
+        if (!row || !messages) return 'none';
         const { year, timeZone } = row;
-        return computeRecap(await open(database, row), {
+        return computeRecap(messages, {
           period: { from: `${String(year)}-01-01`, to: `${String(year + 1)}-01-01` },
           timeZone,
         });
@@ -213,7 +226,9 @@ export function forgetMessages(gone: (chat: Chat) => boolean): Promise<void> {
     () =>
       using(async (database) => {
         for (const row of await rows(database)) {
-          if (gone(row)) await done(chats(database, 'readwrite').delete(row.friend));
+          if (gone(row)) {
+            await done(chats(database, 'readwrite').delete([row.account, row.friend]));
+          }
         }
       }),
     undefined,

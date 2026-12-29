@@ -56,7 +56,7 @@ describe('a link to another device', () => {
 
   it('cannot be read with another key, or once altered', async () => {
     const { key, sealed } = await seal(shared);
-    expect(await unseal(key, sealed)).toEqual(shared);
+    expect(await unseal(key, sealed)).toEqual({ recap: shared });
     expect(await unseal((await seal(shared)).key, sealed)).toBeNull();
     const altered = `${sealed.slice(0, 40)}${sealed[40] === 'A' ? 'B' : 'A'}${sealed.slice(41)}`;
     expect(await unseal(key, altered)).toBeNull();
@@ -112,6 +112,83 @@ describe('a link to another device', () => {
     const { sealed } = await seal({ me: name, friend: name, stats });
     expect(sealed.length).toBeLessThan((MAX_SEALED * 3) / 4);
     expect(await made({ me: name, friend: name, stats })).toMatch(/^r=/);
+  });
+});
+
+describe('a link that carries the messages', () => {
+  const messages: Message[] = Array.from({ length: 200 }, (_, i) => ({
+    id: 200 - i,
+    timestamp: Date.UTC(2026, 5, 1) - i * 3_600_000,
+    sender: i % 3 ? 'me' : 'friend',
+    kind: 'text',
+    text: `salem ${String(i)} dos`,
+  }));
+  const stats = computeRecap(messages, options);
+  const recap: Shared = { me: 'Aida', friend: 'Dana', stats };
+  const chat = {
+    account: 7,
+    friend: 9,
+    year: 2026,
+    name: 'Dana',
+    first: stats.firstMessage?.timestamp ?? null,
+    timeZone: options.timeZone,
+  };
+  /** Pieces as the server would hand them back. */
+  const from = (parts: string[]) => (n: number) => Promise.resolve(parts[n] ?? '');
+
+  it('brings them back, and counts the recap from them', async () => {
+    const { key, sealed, parts } = await seal(recap, { chat, messages });
+    expect(parts.length).toBe(1);
+    expect(`${sealed}${parts.join('')}`).not.toContain('salem');
+    expect(await unseal(key, sealed, from(parts))).toEqual({ recap, kept: { chat, messages } });
+    // Without them, the figures the copy was made with.
+    expect(await unseal(key, sealed)).toEqual({ recap });
+  });
+
+  it('shows what this build counts, whatever the copy was made with', async () => {
+    const older = Object.fromEntries(
+      Object.entries(stats).filter(([figure]) => figure !== 'questions'),
+    ) as unknown as RecapStats;
+    const { key, sealed, parts } = await seal({ ...recap, stats: older }, { chat, messages });
+    expect(await unseal(key, sealed)).toBeNull();
+    expect((await unseal(key, sealed, from(parts)))?.recap).toEqual(recap);
+  });
+
+  it('is refused when a piece is missing, altered or somebody else’s', async () => {
+    const { key, sealed, parts } = await seal(recap, { chat, messages });
+    const other = await seal(recap, { chat, messages });
+    expect(await unseal(key, sealed, from([]))).toBeNull();
+    expect(await unseal(key, sealed, from([(parts[0] ?? '').slice(0, -8)]))).toBeNull();
+    expect(await unseal(key, sealed, from(other.parts))).toBeNull();
+  });
+
+  it('leaves them on the server until asked, and takes them away with the copy', async () => {
+    vi.stubEnv('VITE_KEEP_MESSAGES', '1');
+    vi.resetModules();
+    const links = await import('../src/share/link.ts');
+    const sent = await links.putOnline(recap, { chat, messages });
+    if (!sent.ok) throw new Error(sent.why);
+    expect(sent.withMessages).toBe(true);
+    const stored = () => server.db.prepare('SELECT COUNT(*) AS n FROM parts').get()?.['n'];
+    expect(stored()).toBe(1);
+    const got = await links.fetchShared(sent.link);
+    expect(got).toEqual({ ok: true, recap, kept: { chat, messages } });
+    asked = [];
+    expect(await links.stillOnline(sent.link)).toBe('there');
+    expect(asked).toHaveLength(1);
+    expect(await links.takeOffline(sent.link)).toBe(true);
+    expect(stored()).toBe(0);
+    expect(await links.stillOnline(sent.link)).toBe('gone');
+    vi.unstubAllEnvs();
+  });
+
+  it('goes without them when the server has no room for more', async () => {
+    server.db.exec(
+      "INSERT INTO recaps VALUES ('full', '2026-12', 's', 'e', 1);" +
+        "INSERT INTO parts VALUES ('full', 0, zeroblob(300000000))",
+    );
+    const sent = await putOnline(recap, { chat, messages });
+    expect(sent).toMatchObject({ ok: true, withMessages: false });
   });
 });
 

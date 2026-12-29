@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS recaps (
   id TEXT PRIMARY KEY,
   month TEXT NOT NULL,
   sealed TEXT NOT NULL,
-  eraser TEXT NOT NULL
+  eraser TEXT NOT NULL,
+  -- How many pieces of messages go with it.
+  pieces INTEGER NOT NULL DEFAULT 0
+);
+-- Those pieces, locked with the same key.
+CREATE TABLE IF NOT EXISTS parts (
+  id TEXT NOT NULL,
+  n INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (id, n)
 );
 CREATE INDEX IF NOT EXISTS recaps_month ON recaps (month);
