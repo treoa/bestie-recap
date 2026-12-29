@@ -179,16 +179,20 @@ export function recall(friend: number, year: number, timeZone: string): Promise<
   );
 }
 
-/** The figures of a saved recap counted afresh, 'none' without messages for it. */
+/**
+ * The figures of a saved recap counted afresh from the messages the login with `key` read,
+ * 'none' without any for it.
+ */
 export function countAgain(
   name: string,
   first: number | null,
+  key: string | undefined,
 ): Promise<RecapStats | 'none' | 'failed'> {
   if (!keepsMessages) return Promise.resolve('none');
   return inTurn<RecapStats | 'none' | 'failed'>(
     () =>
       using(async (database) => {
-        const login = await loggedInAs();
+        const login = key === undefined ? null : await digest(key);
         const row = (await rows(database)).find(
           (kept) => kept.login === login && kept.name === name && kept.first === first,
         );

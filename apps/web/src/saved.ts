@@ -227,8 +227,11 @@ export async function recountSaved(
   count: (name: string, first: number | null) => Promise<RecapStats | 'none' | 'failed'>,
 ): Promise<boolean> {
   listSaved();
+  const waitingNow = aside();
+  // Nothing to do, and pruning would only make an empty database for a first visitor.
+  if (waitingNow.length === 0) return false;
   let back = false;
-  for (const old of aside()) {
+  for (const old of waitingNow) {
     const counted = await count(old.friend, firstOf(old));
     if (counted === 'failed') continue;
     // Read again: it may have been deleted while it was counted, here or in another tab.

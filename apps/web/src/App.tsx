@@ -219,11 +219,16 @@ export function App() {
   // What an earlier build saved is counted again from the kept messages. After the first
   // paint: a slow or stuck database must not hold up the page.
   const [, setRecounted] = useState(0);
+  const recounting = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     if (!keepsMessages) return;
-    void recountSaved(countAgain).then((back) => {
-      if (back) setRecounted((times) => times + 1);
-    });
+    // The login as it was on arrival marks the messages as ours, even if it now expires.
+    const key = keptLogin()?.key;
+    recounting.current = recountSaved((name, first) => countAgain(name, first, key)).then(
+      (back) => {
+        if (back) setRecounted((times) => times + 1);
+      },
+    );
   }, []);
 
   // A login left unused is ended the next time the site is opened.
@@ -232,7 +237,8 @@ export function App() {
       const kept = keptLogin();
       if (!kept || !unused(kept)) return;
       forgetLogin();
-      void forgetAllMessages();
+      // Only once what had to be counted from them has been.
+      void recounting.current.finally(() => void forgetAllMessages());
       watchLogout(endKept(loadGateway, kept.key));
     }, 0);
     return () => {

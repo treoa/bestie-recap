@@ -547,6 +547,12 @@ const countDana = async (page: Page) => {
   return said.innerText();
 };
 
+test('a first visit makes no database', async ({ page }) => {
+  await page.goto('/');
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  expect(await storedMessages(page)).toBeNull();
+});
+
 test('counting a chat again asks only for what is new, from messages kept locked', async ({
   page,
 }) => {
@@ -668,6 +674,38 @@ test('a saved recap from before a figure existed is counted again from kept mess
   await page.reload();
   await expect(button(page, /My recaps/)).toBeVisible();
   expect(await questions()).toEqual(before);
+});
+
+test('someone back after a week has their recaps counted again before the login ends', async ({
+  page,
+}) => {
+  await toPicker(page);
+  await countDana(page);
+  await button(page, 'Pick another chat').click();
+  await page.getByLabel('Search by name').fill('@zarina_k');
+  await pick(page, 'Zarina');
+  await expect(page.getByText('messages with Zarina were counted', { exact: false })).toBeVisible();
+  await expect.poll(async () => (await storedMessages(page))?.length).toBe(2);
+  // Both as an earlier build, with one figure fewer, would have left them.
+  await page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
+      recaps: { stats: Record<string, unknown> }[];
+    };
+    for (const { stats } of kept.recaps) delete stats['questions'];
+    localStorage.setItem('bestie-recap', JSON.stringify(kept));
+  });
+  await alterLogin(page, { usedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });
+  await page.reload();
+  const counted = () =>
+    page.evaluate(() => {
+      const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? 'null') as {
+        recaps: { stats: { questions?: unknown } }[];
+      } | null;
+      return kept?.recaps.filter(({ stats }) => stats.questions !== undefined).length ?? 0;
+    });
+  await expect.poll(counted).toBe(2);
+  await expect.poll(() => storedMessages(page)).toBeNull();
+  expect(await keptLogin(page)).toBeNull();
 });
 
 test('deleting a saved recap deletes its messages', async ({ page }) => {
