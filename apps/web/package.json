@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "pages:build": "VITE_SHARE_NUMBERS=${VITE_SHARE_NUMBERS-1} VITE_STATS_ORIGIN=${VITE_STATS_ORIGIN-https://bestie-recap.cadence-lab.workers.dev} vite build --base /bestie-recap/ --outDir dist-pages",
+    "pages:build": "VITE_SHARE_NUMBERS=${VITE_SHARE_NUMBERS-1} VITE_STATS_ORIGIN=${VITE_STATS_ORIGIN-https://bestie-recap.cadence-lab.workers.dev} vite build --base ${PAGES_BASE-/bestie-recap/} --outDir dist-pages",
     "cf:dev": "wrangler d1 execute bestie-recap-stats --local --file=worker/schema.sql && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev",
     "cf:db": "wrangler d1 execute bestie-recap-stats --remote --file=worker/schema.sql",
     "cf:deploy": "wrangler deploy",

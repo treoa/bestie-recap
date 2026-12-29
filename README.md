@@ -208,8 +208,8 @@ other address on it forwards to GitHub.
 ### The site
 
 It is served at `https://treo.is-a.dev/bestie-recap/`, from the `gh-pages` branch of the
-private repo `treoa/bestie-recap`, which holds only built files. To publish a change, from
-the root of this repo:
+private repo `treoa/bestie-recap`. That branch holds only built files; `main` and
+`recap-2026` there hold the source. To publish a change, from the root of this repo:
 
 ```sh
 pnpm --filter @bestie/web pages:build      # into apps/web/dist-pages, with .env.local keys
@@ -233,6 +233,21 @@ Weak points of this hosting:
   page. Put no third-party script on any of them.
 - GitHub says Pages should not be used for sending passwords or card numbers.
 - `is-a.dev` owns the domain and can change or withdraw a name.
+
+### Moving to an address of its own
+
+On a shared address every other page can reach the login, so the app should have its own.
+A free GitHub organisation gives one, `<name>.github.io`, served from a public repository
+of that name ([plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans),
+[create one](https://docs.github.com/en/organizations/collaborating-with-groups-in-organizations/creating-a-new-organization-from-scratch)).
+
+1. Build with `PAGES_BASE=/ pnpm --filter @bestie/web pages:build` and publish to that
+   repository, built files only.
+2. Set `SITE` in `wrangler.jsonc` to the new address and `pnpm cf:deploy`.
+3. Replace the old site with a page that removes `bestie-recap-login` from localStorage
+   and links to the new one. A plain redirect would leave logins behind on the old address.
+
+Saved logins and recaps do not move with it: everyone logs in once more.
 
 ### The Worker
 
