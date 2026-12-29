@@ -36,7 +36,7 @@ export default defineConfig(
     },
   },
   {
-    // The web app must never persist or log anything about a chat or a login.
+    // The web app never logs, and persists only through the files named further down.
     files: ['apps/web/src/**'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: globals.browser },
@@ -55,8 +55,8 @@ export default defineConfig(
     },
   },
   {
-    // The one thing the app keeps on the device: finished recaps, counts only.
-    files: ['apps/web/src/saved.ts'],
+    // What the app keeps on the device: finished recaps, and the login until it is ended.
+    files: ['apps/web/src/saved.ts', 'apps/web/src/telegram/kept-login.ts'],
     rules: {
       'no-restricted-globals': ['error', ...noNetwork, ...noStorage.filter((name) => name !== 'localStorage')],
     },

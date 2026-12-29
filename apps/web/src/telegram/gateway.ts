@@ -72,6 +72,7 @@ export type Failure =
   | 'email-setup'
   | 'flood'
   | 'session-lost'
+  | 'elsewhere'
   | 'network'
   | 'unknown';
 
@@ -102,6 +103,12 @@ export interface Gateway {
   signIn(code: string): Promise<'password' | 'signed-in'>;
   passwordHint(): Promise<string | null>;
   checkPassword(password: string): Promise<void>;
+  /** The login as text that importLogin() takes. It is a key to the whole account. */
+  exportLogin(): Promise<string>;
+  /** Takes up a login exported earlier. Nothing is sent. */
+  importLogin(key: string): Promise<void>;
+  /** Asks Telegram whose login this is, which fails when it has been ended. */
+  checkLogin(): Promise<void>;
   /** The signed-in user's first name. */
   myName(): string;
   /**

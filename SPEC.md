@@ -81,8 +81,10 @@ Login details:
 - Never log login inputs.
 
 Session:
-- Keep it in memory only. Do not use localStorage, sessionStorage or IndexedDB for sessions or messages.
-- Stay logged in after a count, so that another chat needs no second login (agreed 29 December 2026). Log out on "Log out", on going back to the start and after 15 idle minutes (where the phone has paused the page, as soon as it is back).
+- Never store messages. Never use sessionStorage or IndexedDB.
+- Keep the login on the device, so that another recap needs no code, also after a reload or another day (asked 30 December 2026; it replaces "memory only"). Only the session key, the account number and the first name go to localStorage, never the library's own store, which would hold contacts. Leaving never ends it. "Log out" does, and takes it off the device before anything is sent; so do the week below and Telegram itself. One tab at a time uses it, as Telegram ends a key used over two connections at once.
+- A login unused for 7 days is ended the next time the site is opened. The 7 days was chosen while building and has not been confirmed.
+- A login the browser will not store is ended on leaving and after 15 idle minutes, as before.
 
 Saved recaps (agreed 29 December 2026):
 - A finished recap is kept in localStorage on the device: both first names and the counts, which include dates, top emojis and each one's most used and drawn-out words. Never messages. The user can delete each one or all.
@@ -176,8 +178,8 @@ Never ask me to paste a login code or password into this chat. I will do real lo
 - Type check, lint, unit and end-to-end tests pass.
 - Demo works offline after loading.
 - A test proves the web app contacts only its own origin and Telegram.
-- A test proves nothing sensitive is written to browser storage or logs.
-- After finishing, the session is gone from Telegram > Settings > Devices.
+- A test proves nothing sensitive is written to browser storage or logs, apart from the saved recaps and the login key that section 5 allows.
+- After "Log out", the session is gone from Telegram > Settings > Devices and from the browser.
 - Results for the sample chat match hand-checked numbers.
 - Duplicate bot updates do not change totals.
 - /delete_my_data leaves no user rows behind.

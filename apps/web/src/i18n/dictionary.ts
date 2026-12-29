@@ -27,6 +27,7 @@ export interface Dictionary {
     kicker: string;
     tagline: string;
     privacyTitle: string;
+    loggedInAs: (name: string) => string;
     privacy: {
       chat: string;
       /** In a copy of the site with no server behind it. */
@@ -113,6 +114,7 @@ export interface Dictionary {
     back: string;
     working: string;
     notSetUp: { title: string; body: string };
+    resuming: { title: string; as: (name: string) => string };
     phone: {
       title: string;
       lead: string;
@@ -143,6 +145,7 @@ export interface Dictionary {
     };
     picker: {
       title: string;
+      as: (name: string) => string;
       search: string;
       frequent: string;
       all: string;
@@ -175,6 +178,7 @@ export interface Dictionary {
     done: {
       title: string;
       read: (count: number, formatted: string, name: string) => string;
+      kept: string;
       stillIn: string;
       show: string;
       another: string;
@@ -237,6 +241,7 @@ export interface Dictionary {
     points: {
       counted: string;
       saved: string;
+      kept: string;
       stillIn: string;
       fileRead: string;
       reopened: string;
@@ -247,7 +252,6 @@ export interface Dictionary {
     images: string;
     /** To where the story was opened from. */
     back: { login: string; file: string; saved: string; link: string };
-    logOutHome: string;
   };
   framed: string;
   failed: string;

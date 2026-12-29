@@ -8,6 +8,8 @@ export function Intro({
   t,
   warning,
   status,
+  loggedInAs,
+  onLogOut,
   onDemo,
   onMakeMine,
   onSaved,
@@ -15,6 +17,9 @@ export function Intro({
   t: Dictionary;
   warning: string | null;
   status: string | null;
+  /** Whose login is kept on this device, null when none is. */
+  loggedInAs: string | null;
+  onLogOut: () => void;
   onDemo: () => void;
   onMakeMine: () => void;
   onSaved: () => void;
@@ -53,6 +58,14 @@ export function Intro({
           </button>
         )}
       </div>
+      {loggedInAs !== null && (
+        <p className="hint">
+          {t.intro.loggedInAs(loggedInAs)}{' '}
+          <button type="button" className="link" onClick={onLogOut}>
+            {t.mine.logOut}
+          </button>
+        </p>
+      )}
       <section className="panel" aria-labelledby="privacy-title">
         <h2 id="privacy-title">{t.intro.privacyTitle}</h2>
         <ul>

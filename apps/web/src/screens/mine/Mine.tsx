@@ -1,8 +1,8 @@
-// A recap of your own chats: log in, pick a friend, read the year, pick another, log out.
-// Everything about the login lives in this component's memory and ends when it goes.
+// A recap of your own chats: log in, pick a friend, read the year, pick another. The login
+// is kept on the device until you log out, so that next time starts at the chats.
 
 import { sharedNumbers } from '@bestie/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { storyPages } from '../../cards/pages.ts';
 import type { Recap } from '../../demo.ts';
 import type { Dictionary } from '../../i18n/dictionary.ts';
@@ -14,7 +14,9 @@ import {
   type SearchResult,
   type SentCode,
 } from '../../telegram/gateway.ts';
+import { forgetLogin, keptLogin } from '../../telegram/kept-login.ts';
 import { loadGateway } from '../../telegram/load.ts';
+import { loadAlone } from '../../telegram/one-tab.ts';
 import { readYear, type Progress } from '../../telegram/read-year.ts';
 import { Session, type Farewell } from '../../telegram/session.ts';
 import { Notices } from '../Notices.tsx';
@@ -32,6 +34,7 @@ const NO_COUNTS: Counts = { checked: 0, joinedOnly: 0, unreadable: 0 };
 type StopReason = 'noAccount' | 'emailSetup' | 'sessionLost' | 'idle';
 
 type Step =
+  | { at: 'resuming'; name: string }
   | { at: 'phone' }
   | { at: 'code'; phone: string; sent: SentCode; resendAt: number }
   | { at: 'password'; hint: string | null }
@@ -59,8 +62,11 @@ export default function Mine({
   /** Called when a log out starts. This screen may be gone before it finishes. */
   onLogout: (farewell: Promise<Farewell>) => void;
 }) {
-  const [step, setStep] = useState<Step>({ at: 'phone' });
-  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<Step>(() => {
+    const kept = keptLogin();
+    return kept ? { at: 'resuming', name: kept.name } : { at: 'phone' };
+  });
+  const [busy, setBusy] = useState(() => keptLogin() !== null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [frequent, setFrequent] = useState<Friend[]>([]);
@@ -75,15 +81,18 @@ export default function Mine({
   /** When you last did something, or Telegram last sent a page of the chat. */
   const active = useRef(0);
 
-  const current = () => (session.current ??= new Session(loadGateway));
+  const current = () => (session.current ??= new Session(loadAlone, loadGateway));
 
   const sameTurn = () => {
     const started = turn.current;
     return () => turn.current === started;
   };
 
-  /** Ends the session, logging out if there is something to log out of. */
-  const leave = useCallback((): Promise<Farewell> => {
+  /**
+   * These screens let go of the login. One kept on the device stays, unless `ending`; any
+   * other is ended, logging out if there is something to log out of.
+   */
+  const leave = useCallback((ending: boolean): Promise<Farewell> => {
     turn.current++;
     reading.current?.abort();
     const left = session.current;
@@ -93,6 +102,10 @@ export default function Mine({
     setCounts(NO_COUNTS);
     setListing(false);
     if (!left) return Promise.resolve('not-signed-in');
+    if (left.kept && !ending) {
+      void left.close();
+      return Promise.resolve('not-signed-in');
+    }
     const open = left.open;
     const farewell = left.end();
     if (open) onLogout(farewell);
@@ -103,7 +116,7 @@ export default function Mine({
     async (reason: StopReason) => {
       setProblem(null);
       setStep({ at: 'leaving' });
-      const farewell = await leave();
+      const farewell = await leave(true);
       setBusy(false);
       setStep({ at: 'stopped', reason, farewell });
     },
@@ -197,6 +210,47 @@ export default function Mine({
     [stop],
   );
 
+  /** Takes up the login kept on this device and goes straight to the chats. */
+  const resume = async () => {
+    const still = sameTurn();
+    const kept = keptLogin();
+    try {
+      if (!kept) {
+        setStep({ at: 'phone' });
+        return;
+      }
+      await current().resume(kept.key);
+      if (still()) void list();
+    } catch (error) {
+      if (still()) await fail(error);
+    } finally {
+      if (still()) setBusy(false);
+    }
+  };
+
+  const retryResume = () => {
+    // A fresh start: the library will not swap one key for another, and the key kept on
+    // the device may have changed since the last try.
+    void session.current?.close();
+    session.current = null;
+    setBusy(true);
+    setProblem(null);
+    void resume();
+  };
+
+  const resumeAtStart = useEffectEvent(() => {
+    if (step.at === 'resuming') void resume();
+  });
+  // Once the screen is up. A screen taken away before then has started nothing.
+  useEffect(() => {
+    const soon = setTimeout(() => {
+      resumeAtStart();
+    }, 0);
+    return () => {
+      clearTimeout(soon);
+    };
+  }, []);
+
   const askPassword = async (still: () => boolean) => {
     const gateway = await current().gateway();
     const hint = await gateway.passwordHint();
@@ -252,7 +306,7 @@ export default function Mine({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
         (progress) => {
-          if (!still()) return;
+          if (!still() || abort.signal.aborted) return;
           // A page is a sign of life. A pause longer than the limit still ends the login,
           // as the first screen says it will.
           active.current = Date.now();
@@ -260,7 +314,7 @@ export default function Mine({
         },
         abort.signal,
       );
-      if (!still()) return;
+      if (!still() || abort.signal.aborted) return;
       if (stats.total === 0) {
         setStep({ at: 'picker' });
         setProblem({ failure: 'unknown', code: '', until: 0, emptyChat: friend.name });
@@ -278,26 +332,38 @@ export default function Mine({
       const saved = keep(recap);
       setStep({ at: 'done', recap: { ...recap, kept: saved }, name: friend.name, saved });
     } catch (error) {
-      if (!still()) return;
+      if (!still() || abort.signal.aborted) return;
       setStep({ at: 'picker' });
       await fail(error);
     }
   };
 
+  /** Stops a read and goes back to the chats, still logged in. */
+  const stopReading = () => {
+    reading.current?.abort();
+    setStep({ at: 'picker' });
+  };
+
+  /** Ends the login and goes back to the start. */
   const cancel = async () => {
     setProblem(null);
     setStep({ at: 'leaving' });
-    const left = leave();
+    const left = leave(true);
     // Unmounting calls leave() again, so Back during the log out ends this turn.
     const still = sameTurn();
     await left;
     if (still()) onExit();
   };
 
-  // Leaving this screen by any road, browser Back included, ends the session.
+  const logOut = () => {
+    forgetLogin();
+    void cancel();
+  };
+
+  // Leaving this screen by any road, browser Back included, lets go of the login.
   useEffect(
     () => () => {
-      void leave();
+      void leave(false);
     },
     [leave],
   );
@@ -309,8 +375,10 @@ export default function Mine({
     if (!idling) return;
     active.current = Date.now();
     // By the clock, not one long timer: a phone suspends timers while you are elsewhere.
+    // Only for a login that is not kept: the browser refused it, or it is half made.
     const check = () => {
-      if (session.current && Date.now() - active.current >= IDLE_MS) void stop('idle');
+      if (!session.current || session.current.kept) return;
+      if (Date.now() - active.current >= IDLE_MS) void stop('idle');
     };
     const touch = () => {
       check();
@@ -348,9 +416,17 @@ export default function Mine({
       {t.mine.cancel}
     </button>
   );
+  // Read as drawn: another tab may have logged out.
+  const kept = keptLogin();
   const logOutButton = (
-    <button type="button" className="button secondary" onClick={() => void cancel()}>
+    <button type="button" className={kept ? 'link' : 'button secondary'} onClick={logOut}>
       {t.mine.logOut}
+    </button>
+  );
+  // Only worth offering when leaving keeps the login.
+  const homeButton = kept && (
+    <button type="button" className="button secondary" onClick={onExit}>
+      {t.mine.stopped.startOver}
     </button>
   );
   const trouble = problem && <Trouble key={problem.until} t={t} problem={problem} />;
@@ -360,6 +436,22 @@ export default function Mine({
   if (hidden) return null;
 
   switch (step.at) {
+    case 'resuming':
+      return (
+        <Frame key="resuming" t={t} title={t.mine.resuming.title}>
+          {trouble}
+          <p className="lead">{t.mine.resuming.as(step.name)}</p>
+          {busy ? (
+            <p role="status">{t.mine.working}</p>
+          ) : (
+            <button type="button" className="button primary" onClick={retryResume}>
+              {t.mine.picker.retry}
+            </button>
+          )}
+          {homeButton}
+          {logOutButton}
+        </Frame>
+      );
     case 'phone':
       return (
         <Frame key="phone" t={t} title={t.mine.phone.title}>
@@ -419,6 +511,7 @@ export default function Mine({
       return (
         <Frame key="picker" t={t} title={t.mine.picker.title}>
           {trouble}
+          {kept && <p className="hint">{t.mine.picker.as(kept.name)}</p>}
           <PickerStep
             t={t}
             friends={friends}
@@ -431,6 +524,7 @@ export default function Mine({
             onRetry={() => void list()}
             onSearch={search}
           />
+          {homeButton}
           {logOutButton}
         </Frame>
       );
@@ -438,7 +532,9 @@ export default function Mine({
       return (
         <Frame key="reading" t={t} title={t.mine.reading.title(step.friend.name)}>
           <ReadingStep t={t} progress={step.progress} />
-          {cancelButton}
+          <button type="button" className="button secondary" onClick={stopReading}>
+            {t.mine.cancel}
+          </button>
         </Frame>
       );
     case 'leaving':
@@ -459,7 +555,7 @@ export default function Mine({
           </p>
           <Notices t={t} saved={step.saved} />
           <p className="hint" role="status">
-            {t.mine.done.stillIn}
+            {kept ? t.mine.done.kept : t.mine.done.stillIn}
           </p>
           <button
             type="button"

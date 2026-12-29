@@ -16,7 +16,9 @@ export function End({
   stuck,
   saved,
   loggedIn,
+  kept,
   loggingOut,
+  onLogOut,
   onAgain,
   onBack,
   onHome,
@@ -33,7 +35,10 @@ export function End({
   saved: boolean;
   /** The login is still open: it may have been ended behind the story. */
   loggedIn: boolean;
+  /** Whether that login stays on the device when you leave. */
+  kept: boolean;
   loggingOut: boolean;
+  onLogOut: () => void;
   onAgain: () => void;
   /** To where the story was opened from. */
   onBack: () => void;
@@ -45,7 +50,9 @@ export function End({
   const { title, lead, points: mine, images } = t.endMine;
   // Said of the login as it is now. A log out that failed has its own warning above.
   const login = live
-    ? mine.stillIn
+    ? kept
+      ? mine.kept
+      : mine.stillIn
     : loggingOut
       ? t.mine.loggingOut
       : stuck
@@ -97,8 +104,13 @@ export function End({
         {/* Only a copy of the site with a server behind it can offer this. */}
         {sharing && !demo && recap && <OtherDevice t={t} recap={recap} arrived={link} />}
         <button type="button" className="button secondary" onClick={onHome}>
-          {live ? t.endMine.logOutHome : t.end.home}
+          {t.end.home}
         </button>
+        {live && (
+          <button type="button" className="link" onClick={onLogOut}>
+            {t.mine.logOut}
+          </button>
+        )}
       </div>
     </main>
   );

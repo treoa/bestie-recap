@@ -12,6 +12,7 @@ export const en: Dictionary = {
     kicker: 'New Year edition',
     tagline:
       'Your year with your best friend, told in story cards you can share. Only one of you has to log in.',
+    loggedInAs: (name) => `This browser is logged in as ${name}.`,
     privacyTitle: 'Private by design',
     privacy: {
       chat: 'Your messages are counted in your own browser and are never sent to us.',
@@ -19,7 +20,7 @@ export const en: Dictionary = {
       totals:
         'For analytics, each new recap sends us rounded totals for the two of you: no messages, words or names. No ads.',
       logout:
-        'You stay logged in so you can count more chats. Log out when done: we also do it after 15 idle minutes, or when you come back to the page after that. Closing it does not log you out.',
+        'This browser stays logged in, so your next recap needs no code. Anyone who uses it can then open your chats, so log out on a shared computer. A login unused for 7 days is ended when you next open the site, if the browser still has it.',
       saved: 'Finished recaps are saved on this device, with names and most used words.',
     },
     tryDemo: 'Try demo',
@@ -112,6 +113,10 @@ export const en: Dictionary = {
       title: 'Login is not set up here',
       body: 'This copy of the site has no Telegram app keys, so it cannot log anyone in. The demo works without them.',
     },
+    resuming: {
+      title: 'Opening your Telegram',
+      as: (name) => `Logged in as ${name}. No code needed.`,
+    },
     phone: {
       title: 'Log in to Telegram',
       lead: 'Use your own account. What you type here goes from your browser straight to Telegram.',
@@ -121,7 +126,7 @@ export const en: Dictionary = {
       send: 'Send code',
       useFile: 'No login? Use a chat export from a computer',
       closeEarly:
-        'If you close this page without logging out, end the session yourself in Telegram > Settings > Devices.',
+        'This browser will stay logged in until you log out or leave it for 7 days. Clearing site data or closing a private window does not log you out. You can always end it in Telegram > Settings > Devices.',
     },
     code: {
       title: 'Enter the code',
@@ -157,6 +162,7 @@ export const en: Dictionary = {
     },
     picker: {
       title: 'Who is your bestie?',
+      as: (name) => `Logged in as ${name}.`,
       search: 'Search by name or @username',
       frequent: 'People you message most',
       all: 'Chats with messages from 2026',
@@ -196,7 +202,9 @@ export const en: Dictionary = {
           one: `${formatted} message with ${name} was counted.`,
           other: `${formatted} messages with ${name} were counted.`,
         }),
-      stillIn: 'You are still logged in, so you can count another chat. Log out when you are done.',
+      kept: 'This browser stays logged in, so your next recap needs no code. Log out when you are done, above all on a shared computer.',
+      stillIn:
+        'You are still logged in, so you can count another chat. This browser would not keep the login, so log out before you close the page. Going back to the start, or 15 idle minutes, also logs you out.',
       show: 'Show my recap',
       another: 'Pick another chat',
     },
@@ -214,6 +222,8 @@ export const en: Dictionary = {
       'email-setup': 'Telegram needs a login email for this account first.',
       flood: 'Too many attempts. Telegram asks you to try again later.',
       'session-lost': 'This session was ended from Telegram.',
+      elsewhere:
+        'Your Telegram is open in another tab of this browser. Use that tab, or close it and try again.',
       network: 'Telegram did not answer. Check your connection and try again.',
       unknown: 'Something went wrong. Please try again.',
     },
@@ -230,7 +240,7 @@ export const en: Dictionary = {
       },
       sessionLost: {
         title: 'The session ended',
-        body: 'It was closed from Telegram, so reading stopped. Recaps you already finished are still saved.',
+        body: 'It was ended from Telegram. Recaps you already finished are still saved.',
       },
       idle: {
         title: 'Stopped after 15 quiet minutes',
@@ -273,7 +283,7 @@ export const en: Dictionary = {
     lead: 'What happened to your data:',
     points: [
       'The chat was invented on your device. Both people in it are made up.',
-      'No account was connected, so there is nothing to log out from.',
+      'The demo connected no account.',
       'Nothing was saved in cookies or browser storage, and nothing about a chat was sent anywhere.',
       'Images you saved or shared stay wherever you put them.',
     ],
@@ -286,6 +296,7 @@ export const en: Dictionary = {
     points: {
       counted: 'Your messages were counted in this browser and their text was not kept.',
       saved: 'The recap is saved on this device: delete it from My recaps.',
+      kept: 'This browser stays logged in. Log out when you are done, above all on a shared computer.',
       stillIn: 'You are still logged in. Going back to the start logs you out.',
       fileRead: 'The file was read here. Delete it when you are done with it.',
       reopened: 'This recap was opened from this device. No chat was read.',
@@ -300,7 +311,6 @@ export const en: Dictionary = {
       saved: 'My recaps',
       link: 'My recaps',
     },
-    logOutHome: 'Log out',
   },
   framed: 'Bestie Recap does not run inside other pages. Open it directly in your browser.',
   failed: 'The recap could not be built. Reload the page to try again.',

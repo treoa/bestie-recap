@@ -1,6 +1,7 @@
-// The one thing kept on this device: finished recaps, so that a chat need not be read
-// twice. An entry holds two first names and the counts, which include each one's most used
-// words. Never messages, and nothing of a login. Lint allows storage in this file alone.
+// Finished recaps kept on this device, so that a chat need not be read twice. An entry
+// holds two first names and the counts, which include each one's most used words. Never
+// messages, and nothing of the login, which telegram/kept-login.ts keeps apart. Lint
+// allows storage in these two files alone.
 
 import { computeRecap, type RecapStats } from '@bestie/core';
 import { storyPages } from './cards/pages.ts';

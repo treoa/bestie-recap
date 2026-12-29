@@ -12,7 +12,9 @@ import { SavedList } from './screens/SavedList.tsx';
 import { Story } from './screens/Story.tsx';
 import { isLink } from './share/link.ts';
 import { configured } from './telegram/config.ts';
-import type { Farewell } from './telegram/session.ts';
+import { forgetLogin, keptLogin, unused } from './telegram/kept-login.ts';
+import { loadGateway } from './telegram/load.ts';
+import { endKept, type Farewell } from './telegram/session.ts';
 
 // Loaded on demand: the demo needs none of the login code.
 const Mine = lazy(() => import('./screens/mine/Mine.tsx'));
@@ -36,8 +38,8 @@ const REAL_NAME: NameChoice = { mode: 'real', nickname: '' };
  */
 const depth = () => (history.state as { depth?: number } | null)?.depth ?? 0;
 
-// All state lives here, in memory. A reload forgets the login; finished recaps of real
-// chats are also kept on the device (saved.ts).
+// All state lives here, in memory. A reload forgets it; the login (telegram/kept-login.ts)
+// and finished recaps of real chats (saved.ts) are also kept on the device.
 export function App() {
   const [screen, setScreen] = useState<Screen>('intro');
   const [recap, setRecap] = useState<Recap | null>(null);
@@ -46,12 +48,12 @@ export function App() {
   const [choice, setChoice] = useState(REAL_NAME);
   const [showWords, setShowWords] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
-  /** The login flow stays mounted behind a story, so that the login outlives it. */
+  /** The login flow stays mounted behind a story, so that the list of chats is still there. */
   const [mineOpen, setMineOpen] = useState(false);
   const [stuck, setStuck] = useState(false);
   /** Log outs not finished yet. Back can leave the login screen while one is running. */
   const [loggingOut, setLoggingOut] = useState(0);
-  /** A login not yet ended: what the end screen may say depends on it. */
+  /** A story read with a login not since ended: what the end screen may say depends on it. */
   const [loggedIn, setLoggedIn] = useState(false);
   /** The link this page was opened with, or was just given, without its '#'. */
   const [link, setLink] = useState('');
@@ -70,7 +72,7 @@ export function App() {
     // A recap of a real chat leaves the page's memory with the visit to it.
     setRecap((kept) => (kept?.demo ? kept : null));
     hasStory.current = false;
-    // Unmounting the login flow is what logs out.
+    // Unmounting the login flow ends a login that is not kept on the device.
     setMineOpen(false);
     setScreen('intro');
   }, []);
@@ -195,9 +197,52 @@ export function App() {
     };
   }, [loggingOut]);
 
+  /** Log out asked for from outside the login screens. */
+  const logOut = () => {
+    const kept = keptLogin();
+    forgetLogin();
+    setLoggedIn(false);
+    // Login screens that are open end their own login as they go, its key being off the
+    // device now. Otherwise it is ended from here.
+    setMineOpen(false);
+    if (kept && !mineOpen) watchLogout(endKept(loadGateway, kept.key));
+  };
+
+  const logOutHome = () => {
+    logOut();
+    home();
+  };
+
+  // A login left unused is ended the next time the site is opened.
+  useEffect(() => {
+    const soon = setTimeout(() => {
+      const kept = keptLogin();
+      if (!kept || !unused(kept)) return;
+      forgetLogin();
+      watchLogout(endKept(loadGateway, kept.key));
+    }, 0);
+    return () => {
+      clearTimeout(soon);
+    };
+  }, [watchLogout]);
+
+  // Another tab may log in or out: what the screens say of it is then read again.
+  const [, setSeenElsewhere] = useState(0);
+  useEffect(() => {
+    const changed = () => {
+      setSeenElsewhere((n) => n + 1);
+    };
+    window.addEventListener('storage', changed);
+    return () => {
+      window.removeEventListener('storage', changed);
+    };
+  }, []);
+
   const intro = (
     <Intro
       t={t}
+      loggedInAs={keptLogin()?.name ?? null}
+      onLogOut={logOut}
       warning={stuck ? t.mine.logoutFailed : null}
       status={loggingOut > 0 ? t.mine.loggingOut : null}
       onDemo={startDemo}
@@ -217,7 +262,7 @@ export function App() {
   );
 
   // For a part that could not be drawn or fetched. A login must not be lost from sight here:
-  // a reload would drop it without logging out, so while one may be open only that is offered.
+  // a reload drops one that is not kept without logging out, so then only that is offered.
   const broken = (open: boolean) => (
     <main className="page">
       <p role="alert">{t.broken}</p>
@@ -231,22 +276,25 @@ export function App() {
           {t.mine.loggingOut}
         </p>
       )}
-      {open ? (
-        <button type="button" className="button primary" onClick={home}>
+      {(!open || keptLogin()) && loggingOut === 0 && (
+        <button
+          type="button"
+          className="button primary"
+          onClick={() => {
+            location.reload();
+          }}
+        >
+          {t.reload}
+        </button>
+      )}
+      {open && (
+        <button
+          type="button"
+          className={keptLogin() ? 'link' : 'button primary'}
+          onClick={logOutHome}
+        >
           {t.mine.logOut}
         </button>
-      ) : (
-        loggingOut === 0 && (
-          <button
-            type="button"
-            className="button primary"
-            onClick={() => {
-              location.reload();
-            }}
-          >
-            {t.reload}
-          </button>
-        )
       )}
     </main>
   );
@@ -282,6 +330,8 @@ export function App() {
           stuck={stuck}
           saved={recap?.kept !== false}
           loggedIn={loggedIn}
+          kept={keptLogin() !== null}
+          onLogOut={logOutHome}
           loggingOut={loggingOut > 0}
           onAgain={() => {
             setIndex(0);

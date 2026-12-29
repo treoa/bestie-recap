@@ -69,7 +69,7 @@ test('the demo walks every card, labelled as a demo, to the end screen', async (
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('That was the demo');
   await expect(page.getByText('Demo · made-up chat')).toBeVisible();
-  await expect(page.getByText('there is nothing to log out from', { exact: false })).toBeVisible();
+  await expect(page.getByText('The demo connected no account', { exact: false })).toBeVisible();
 
   await page.getByRole('button', { name: 'Watch again' }).click();
   await settled(page);

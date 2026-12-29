@@ -14,6 +14,7 @@ Look in particular for:
 
 - data leaving the browser other than to Telegram, or written to storage, cookies or logs
 - any call that changes the account
+- any way the kept login (telegram/kept-login.ts) could leave the browser, be shown, or survive "Log out"
 - a session that can outlive the page without the user being told
 - a hidden friend name, nickname or top word reaching a card, alt text or file name
 - claims in UI text or the README that the code does not support

@@ -1,9 +1,10 @@
 // The only file that knows about the Telegram library. It is loaded on demand, so the demo
 // never downloads or runs any of it.
 //
-// What it calls: auth.* and account.getPassword to sign in and out; messages.getDialogs,
-// messages.getHistory, contacts.getTopPeers, contacts.getContacts and contacts.search to
-// read; plus the library's own connection housekeeping. It never sends, marks as read,
+// What it calls: auth.* and account.getPassword to sign in and out; users.getUsers to check
+// a kept login; messages.getDialogs, messages.getHistory, contacts.getTopPeers,
+// contacts.getContacts and contacts.search to read; plus the library's own connection
+// housekeeping. It never sends, marks as read,
 // reports online status or downloads media.
 
 import type { Message, MessageKind } from '@bestie/core';
@@ -23,6 +24,7 @@ import {
 import {
   checkPassword,
   getHistory,
+  getMe,
   getPasswordHint,
   iterDialogs,
   logOut,
@@ -85,7 +87,8 @@ export function createClient(onPause: OnPause): BaseTelegramClient {
   return new BaseTelegramClient({
     apiId,
     apiHash,
-    // The default is IndexedDB. The session must die with the page.
+    // The default is IndexedDB, which would also write to disk every contact it sees. The
+    // login alone is kept, as text, by kept-login.ts.
     storage: new MemoryStorage(),
     // No beforeunload hook: it would tear the client down even if the user stays.
     storageOptions: { cleanup: false },
@@ -148,6 +151,8 @@ export function toGatewayError(error: unknown): GatewayError {
           seconds: (error as tl.RpcError & { seconds?: number }).seconds ?? 0,
         });
       case 'AUTH_KEY_UNREGISTERED':
+      case 'AUTH_KEY_INVALID':
+      case 'AUTH_KEY_DUPLICATED':
       case 'SESSION_REVOKED':
       case 'SESSION_EXPIRED':
       case 'USER_DEACTIVATED':
@@ -441,6 +446,29 @@ export function createGateway(client: BaseTelegramClient, pauses: PauseListeners
         (abortSignal) => checkPassword(client, { password, abortSignal }),
         AUTH_TIMEOUT_MS,
       );
+      me = user.firstName;
+    },
+
+    exportLogin: () => client.exportSession(),
+
+    async importLogin(key) {
+      // This loads the library's cipher code, which can fail on a bad connection and says
+      // nothing about the key.
+      try {
+        await timed(() => client.prepare(), AUTH_TIMEOUT_MS);
+      } catch {
+        throw new GatewayError('network');
+      }
+      try {
+        await client.importSession(key);
+      } catch {
+        // A key the library cannot read is no login.
+        throw new GatewayError('session-lost');
+      }
+    },
+
+    async checkLogin() {
+      const user = await timed(() => getMe(client), AUTH_TIMEOUT_MS);
       me = user.firstName;
     },
 

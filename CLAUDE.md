@@ -15,9 +15,10 @@ From the repo root (Node 24+, pnpm 9.15):
 ## Hard rules
 
 - Telegram access is read only: never send, mark as read or change anything in an account.
-- Nothing about a login is stored, and nothing is logged. Messages are never stored. Finished recaps (names and counts) are kept in localStorage by `apps/web/src/saved.ts`.
+- Nothing is logged and messages are never stored. Finished recaps (names and counts) are kept in localStorage by `apps/web/src/saved.ts`.
+- The login is kept in localStorage by `apps/web/src/telegram/kept-login.ts`, so a new recap needs no code (user's choice, 30 Dec 2026). That key is the whole account: it never leaves the browser except to Telegram, and only "Log out", a week unused or a dead key removes it. One tab at a time connects (`telegram/one-tab.ts`).
 - In Part A nothing leaves the browser except to Telegram, with two exceptions (SPEC rule 4), both to our Worker (`apps/web/worker`): rounded pair totals, sent once for each newly counted recap, with a notice; and, only when asked, a locked copy of a finished recap for another device (`apps/web/src/share/link.ts`). Adding a field to the totals needs the user's yes.
-- Lint bans the storage and network globals and `console` in `apps/web/src`; don't work around it. `fetch` is allowed in `apps/web/src/share/numbers.ts` and `link.ts` alone, `localStorage` in `apps/web/src/saved.ts` alone.
+- Lint bans the storage and network globals and `console` in `apps/web/src`; don't work around it. `fetch` is allowed in `apps/web/src/share/numbers.ts` and `link.ts` alone, `localStorage` in `apps/web/src/saved.ts` and `telegram/kept-login.ts` alone.
 - A file that is the Worker's entry may export only handlers, or the runtime refuses to start.
 - No AI or ML on Telegram data, only plain statistics. This is about the product, not about using agents to write it.
 - Never ask for a login code or password, and don't open `apps/web/.env.local`. The user does real logins in their own browser; tests use fakes.
@@ -31,7 +32,7 @@ From the repo root (Node 24+, pnpm 9.15):
 - Browser tests fail on any console output.
 - Card lettering goes through `text()` in `apps/web/src/cards/svg.ts`, which repeats it in `data-text`. The tests that prove a hidden name or top word is absent read that attribute.
 - A recap arriving by link is untrusted. `apps/web/src/share/check.ts` checks every field; a new figure in `RecapStats` will not type-check until it has a check there.
-- A login outlives the count: `App.tsx` keeps `Mine` mounted and hidden behind the story. Unmounting it logs out.
+- `App.tsx` keeps `Mine` mounted and hidden behind the story. Unmounting it only drops the connection when the login is kept, and logs out when the browser would not store it.
 - `apps/web/src/cards/glyphs.ts` and `prints.ts` are generated: change `apps/web/scripts/build_glyphs.py` or `build_art.py`, not the output.
 - `packages/core/test/fixture.ts` was worked out by hand before the code. If a test disagrees, re-derive by hand; never paste in core's output.
 - Only the lead session changes `packages/core/src/types.ts`.

@@ -168,11 +168,20 @@ it, so leave it out of `.env.local`.
   same browser can open them; "My recaps" deletes them. No cookies, and nothing is logged.
 - Login reads only: it lists chats, asks for Telegram's most-messaged ranking, reads each
   chat you pick and, if you search, reads your contact list and sends the typed text to
-  Telegram's search. The session is kept in memory and stays open after a count, so that
-  another chat needs no second login. "Log out", going back to the start and 15 idle
-  minutes end it. A phone pauses the page while you are elsewhere, so there the idle log
-  out happens when you come back. Closing the tab first can leave it listed under Settings > Devices,
-  where it can be removed.
+  Telegram's search.
+- The login is kept in localStorage, so the next recap needs no code: the session key, the
+  account number and the first name, and no contacts or chats. **That key is the whole
+  account.** Anyone using the same browser, and any script served from the same address,
+  can use it, so put nothing you do not trust on that address. "Log out" takes it off the
+  device first and then ends it at Telegram. A login unused for 7 days is ended the next
+  time the site is opened. Clearing site data, closing a private window, or Safari's own
+  deletion after seven days of use without a visit
+  ([WebKit](https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/)) drops
+  the key without logging out. It can always be ended under Settings > Devices.
+- One tab at a time uses the login. Telegram ends a key that arrives over two connections at
+  once ([errors](https://core.telegram.org/api/errors)).
+- If the browser will not store it, the login lives in memory and ends on leaving or after
+  15 idle minutes.
 - The page refuses to run inside a frame.
 - The words stay covered until the user presses "Show the words", and always while the
   friend's name is hidden or replaced.
@@ -207,7 +216,8 @@ Weak points of this hosting:
 - Pages sets no headers of ours, so there is no `frame-ancestors`. Only the check in
   `main.tsx` stops the page being framed.
 - Every page on `treo.is-a.dev` is one origin. A script on any of them could read the saved
-  recaps and tamper with this page, so put no third-party script on any of them.
+  recaps, **take a kept login and with it the whole Telegram account**, and tamper with this
+  page. Put no third-party script on any of them.
 - GitHub says Pages should not be used for sending passwords or card numbers.
 - `is-a.dev` owns the domain and can change or withdraw a name.
 

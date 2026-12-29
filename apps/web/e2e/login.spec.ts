@@ -72,6 +72,37 @@ async function toPicker(page: Page, lastDigit = 1) {
 
 const pick = (page: Page, name: string) => button(page, new RegExp(name)).click();
 
+const LOGIN = 'bestie-recap-login';
+
+const keptLogin = (page: Page) =>
+  page.evaluate(
+    (name) =>
+      JSON.parse(localStorage.getItem(name) ?? 'null') as {
+        key: string;
+        name: string;
+        usedAt: number;
+      } | null,
+    LOGIN,
+  );
+
+/** Changes the kept login as something outside the page would. */
+const alterLogin = (page: Page, change: { key?: string; usedAt?: number }) =>
+  page.evaluate(
+    ([name, with_]) => {
+      const kept = JSON.parse(localStorage.getItem(name) ?? '{}') as object;
+      localStorage.setItem(name, JSON.stringify({ ...kept, ...with_ }));
+    },
+    [LOGIN, change] as const,
+  );
+
+/** A browser that will not take the login, or anything else. */
+const refuseStorage = (page: Page) =>
+  page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('full');
+    };
+  });
+
 async function walkStory(page: Page) {
   while ((await card(page).count()) > 0) {
     await settled(page);
@@ -96,12 +127,12 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   await withoutShareSheet(page);
   await page.goto('/');
 
-  await expect(page.getByText('after 15 idle minutes', { exact: false })).toBeVisible();
+  await expect(page.getByText('This browser stays logged in', { exact: false })).toBeVisible();
   await expect(page.getByText('sends us rounded totals', { exact: false })).toBeVisible();
   await expect(button(page, /My recaps/)).toHaveCount(0);
   await button(page, 'Make my recap').click();
-  // Said before there is anything to lose: a closed tab cannot log itself out.
-  await expect(page.getByText('end the session yourself', { exact: false })).toBeVisible();
+  // Said before anything is typed: the login will outlive the visit.
+  await expect(page.getByText('stay logged in until you log out or', { exact: false })).toBeVisible();
   await expect(page.getByText('Not affiliated with Telegram', { exact: false })).toBeVisible();
   await expect(button(page, 'Send code')).toBeDisabled();
   await page.getByLabel('Phone number').fill('+7 700 000 0001');
@@ -118,7 +149,7 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
   await expect(page.getByText('messages with Dana were counted', { exact: false })).toBeVisible();
-  await expect(page.getByText('You are still logged in', { exact: false })).toBeVisible();
+  await expect(page.getByText('your next recap needs no code', { exact: false })).toBeVisible();
   await expect(page.getByText('Saved on this device', { exact: false })).toBeVisible();
   await expect(page.getByText('for analytics', { exact: false })).toBeVisible();
   expect(await count(page, 'logOut')).toBe(0);
@@ -157,7 +188,8 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   expect(requests.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(`${origin}/`)))
     .toEqual([]);
   expect(sockets).toEqual([]);
-  // One thing is kept, and nothing of the login is in it.
+  // Logged out, one thing is kept, and nothing of the login is in it.
+  await expect(page.getByText('This browser is logged in', { exact: false })).toHaveCount(0);
   const kept = await stored(page);
   expect({ ...kept, writes: [], local: 0 }).toEqual(NOTHING_STORED);
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual(['bestie-recap']);
@@ -188,23 +220,187 @@ test('a saved recap opens after a reload without logging in, and can be deleted'
 
   await button(page, /^Delete/).click();
   await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.length)).toBe(0);
+  // Deleting recaps is not logging out.
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([LOGIN]);
   await button(page, 'Back').click();
   await expect(button(page, /My recaps/)).toHaveCount(0);
 });
 
-test('Back from the story returns to the chats, and once more logs out', async ({ page }) => {
+test('Back from the story returns to the chats, and once more keeps the login', async ({
+  page,
+}) => {
   await toPicker(page);
   await pick(page, 'Dana');
   await button(page, 'Show my recap').click();
   await settled(page);
+  await settled(page);
   await page.goBack();
   await expect(heading(page)).toHaveText('Who is your bestie?');
   await expect(page.getByRole('listitem')).toHaveCount(7);
-  expect(await count(page, 'logOut')).toBe(0);
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
-  await expect.poll(() => calls(page)).toContain('logOut');
+  await expect(page.getByText('This browser is logged in as Aida.')).toBeVisible();
+  await expect.poll(() => calls(page)).toContain('destroy');
+  expect(await count(page, 'logOut')).toBe(0);
+});
+
+test('a reload, or a later visit, goes to the chats with no code', async ({ page, context }) => {
+  await toPicker(page);
+  await expect(page.getByText('Logged in as Aida.')).toBeVisible();
+  await page.reload();
+  await button(page, 'Make my recap').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await expect(page.getByRole('listitem')).toHaveCount(7);
+  expect(await count(page, 'sendCode')).toBe(0);
+  expect(await count(page, 'checkLogin')).toBe(1);
+  await fits(page);
+  await pick(page, 'Dana');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+
+  // The tab is closed and the site opened again.
+  await page.close();
+  const other = await context.newPage();
+  await other.goto('/');
+  await button(other, 'Make my recap').click();
+  await expect(heading(other)).toHaveText('Who is your bestie?');
+  expect(await count(other, 'sendCode')).toBe(0);
+  await other.close();
+});
+
+test('Log out on the start screen ends the login without opening it', async ({ page }) => {
+  await toPicker(page);
+  await button(page, 'Back to start').click();
+  await expect(page.getByText('This browser is logged in as Aida.')).toBeVisible();
+  await fits(page);
+  await button(page, 'Log out').click();
+  await expect(page.getByText('This browser is logged in', { exact: false })).toHaveCount(0);
+  await expect.poll(() => count(page, 'logOut')).toBe(1);
+  expect(await keptLogin(page)).toBeNull();
+  await button(page, 'Make my recap').click();
+  await expect(page.getByLabel('Phone number')).toBeVisible();
+});
+
+test('Log out takes the login off the device even when Telegram cannot be told', async ({
+  page,
+}) => {
+  await toPicker(page, 6);
+  await button(page, 'Log out').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect(page.getByText('We could not log out.', { exact: false })).toBeVisible();
+  expect(await keptLogin(page)).toBeNull();
+});
+
+test('a login ended elsewhere is forgotten, and says so', async ({ page }) => {
+  await toPicker(page);
+  await alterLogin(page, { key: 'fake-login:ended:1' });
+  await page.reload();
+  await button(page, 'Make my recap').click();
+  await expect(heading(page)).toHaveText('The session ended');
+  expect(await keptLogin(page)).toBeNull();
+});
+
+test('a login that cannot be checked is kept, and tried again', async ({ page }) => {
+  await toPicker(page);
+  await alterLogin(page, { key: 'fake-login:offline:1' });
+  await page.reload();
+  await button(page, 'Make my recap').click();
+  await expect(alert(page)).toContainText('Telegram did not answer');
+  await expect(page.getByText('Logged in as Aida. No code needed.')).toBeVisible();
+  await expect(page.getByLabel('Phone number')).toHaveCount(0);
+  await fits(page);
+  expect((await keptLogin(page))?.key).toBe('fake-login:offline:1');
+  await alterLogin(page, { key: 'fake-login:1' });
+  await button(page, 'Try again').click();
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  expect(await count(page, 'sendCode')).toBe(0);
+});
+
+test('a second tab is told the login is in use, and gets in once the first lets go', async ({
+  page,
+  context,
+}) => {
+  await toPicker(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  await button(other, 'Make my recap').click();
+  await expect(alert(other)).toContainText('open in another tab');
+  expect(await count(other, 'importLogin')).toBe(0);
+  await fits(other);
+
+  await button(page, 'Back to start').click();
+  await button(other, 'Try again').click();
+  await expect(heading(other)).toHaveText('Who is your bestie?');
+  await other.close();
+});
+
+test('Log out from a tab that is waiting its turn still ends the login', async ({
+  page,
+  context,
+}) => {
+  await toPicker(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  await button(other, 'Make my recap').click();
+  await expect(alert(other)).toContainText('open in another tab');
+  await button(other, 'Log out').click();
+  await expect(button(other, 'Make my recap')).toBeVisible();
+  await expect.poll(() => count(other, 'logOut')).toBe(1);
+  expect(await keptLogin(other)).toBeNull();
+  await other.close();
+});
+
+test.describe('the library cannot be fetched for a kept login', () => {
+  // The browser reports the failed download itself.
+  test.use({ allowNoise: true });
+
+  test('keeps the login, and a log out that could not be sent says so', async ({ page }) => {
+    await toPicker(page);
+    await page.route('**/assets/fake-*.js', (route) => route.abort());
+    await page.reload();
+    await button(page, 'Make my recap').click();
+    await expect(alert(page)).toContainText('Telegram did not answer');
+    expect((await keptLogin(page))?.key).toBe('fake-login:1');
+    await button(page, 'Log out').click();
+    await expect(button(page, 'Make my recap')).toBeVisible();
+    await expect(page.getByText('We could not log out.', { exact: false })).toBeVisible();
+    expect(await keptLogin(page)).toBeNull();
+  });
+});
+
+test('with the kept login cleared under an open recap, going to the start logs out', async ({
+  page,
+}) => {
+  await withoutShareSheet(page);
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await button(page, 'Show my recap').click();
+  await page.evaluate(() => {
+    localStorage.clear();
+  });
+  await walkStory(page);
+  await expect(page.getByText('Going back to the start logs you out', { exact: false })).toBeVisible();
+  await button(page, 'Back to start').click();
+  await expect.poll(() => count(page, 'logOut')).toBe(1);
+});
+
+test('the start screen follows a log out made in another tab', async ({ page, context }) => {
+  await toPicker(page);
+  await button(page, 'Back to start').click();
+  await expect(page.getByText('This browser is logged in as Aida.')).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/');
+  await button(other, 'Log out').click();
+  await expect(page.getByText('This browser is logged in', { exact: false })).toHaveCount(0);
+  await other.close();
+});
+
+test('a login left unused for a week is ended on the next visit', async ({ page }) => {
+  await toPicker(page);
+  await alterLogin(page, { usedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 });
+  await page.reload();
+  await expect.poll(() => count(page, 'logOut')).toBe(1);
+  await expect(page.getByText('This browser is logged in', { exact: false })).toHaveCount(0);
+  expect(await keptLogin(page)).toBeNull();
 });
 
 test('two quick taps on Log out stay on the site', async ({ page }) => {
@@ -253,6 +449,8 @@ test('Cancel while a step back is under way ends on the intro, not off the site'
   await expect(heading(page)).toHaveText('Who is your bestie?');
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
+  await button(page, 'Log out').click();
+  await expect(page.getByText('Logging out.', { exact: false })).toHaveCount(0);
   await page.goForward();
   await expect(page.getByLabel('Phone number')).toBeVisible();
   // Added after the app's own listener: by now the app has asked to step back from the
@@ -293,18 +491,38 @@ for (const [figure, says] of [
   });
 }
 
-test('a story that cannot be drawn while logged in offers a log out, not a reload', async ({
+const breakCards = (page: Page) =>
+  // Stands for any fault in drawing a card.
+  page.evaluate(() => {
+    window.encodeURIComponent = () => {
+      throw new Error('no card');
+    };
+  });
+
+test('a story that cannot be drawn offers a log out, and a reload that keeps you in', async ({
   page,
 }) => {
   await toPicker(page);
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
-  // Stands for any fault in drawing a card.
-  await page.evaluate(() => {
-    window.encodeURIComponent = () => {
-      throw new Error('no card');
-    };
-  });
+  await breakCards(page);
+  await button(page, 'Show my recap').click();
+  await expect(alert(page)).toContainText('could not be loaded or shown');
+  await expect(button(page, 'Reload')).toBeVisible();
+  await button(page, 'Log out').click();
+  await expect(button(page, 'Make my recap')).toBeVisible();
+  await expect.poll(() => count(page, 'logOut')).toBe(1);
+  expect(await keptLogin(page)).toBeNull();
+});
+
+test('a story that cannot be drawn with a login not kept offers only a log out', async ({
+  page,
+}) => {
+  await refuseStorage(page);
+  await toPicker(page);
+  await pick(page, 'Dana');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+  await breakCards(page);
   await button(page, 'Show my recap').click();
   await expect(alert(page)).toContainText('could not be loaded or shown');
   await expect(button(page, 'Reload')).toHaveCount(0);
@@ -468,21 +686,27 @@ test('shows a pause Telegram asks for, then carries on', async ({ page }) => {
   await expect(heading(page)).toHaveText('Your recap is ready');
 });
 
-test('cancelling while reading logs out', async ({ page }) => {
+test('cancelling a read goes back to the chats, still logged in', async ({ page }) => {
   await toPicker(page);
   await pick(page, 'Slow reader');
   await expect(page.getByText('messages so far', { exact: false })).toBeVisible();
   await fits(page);
   await button(page, 'Cancel').click();
-  await expect(button(page, 'Make my recap')).toBeVisible();
-  expect((await calls(page)).slice(-2)).toEqual(['logOut', 'destroy']);
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  await expect(page.getByRole('listitem')).toHaveCount(7);
+  // And the next chat can be read straight away.
+  await pick(page, 'Dana');
+  await expect(heading(page)).toHaveText('Your recap is ready');
+  expect(await count(page, 'logOut')).toBe(0);
 });
 
-test('the browser Back button leaves the flow and logs out', async ({ page }) => {
+test('the browser Back button leaves the flow and keeps the login', async ({ page }) => {
   await toPicker(page);
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
-  await expect.poll(() => calls(page)).toContain('logOut');
+  await expect.poll(() => calls(page)).toContain('destroy');
+  expect(await count(page, 'logOut')).toBe(0);
+  expect((await keptLogin(page))?.key).toBe('fake-login:1');
 });
 
 test('a chat list that breaks off keeps what it found and can be tried again', async ({
@@ -509,10 +733,17 @@ test('warns before closing only while a login could be left behind', async ({ pa
   await button(page, 'Send code').click();
   await enterCode(page);
   await expect(heading(page)).toHaveText('Who is your bestie?');
+  // Kept on the device, so closing the page loses nothing.
+  expect(await warnsOnClose(page)).toBe(false);
+});
+
+test('warns before closing when the browser would not keep the login', async ({ page }) => {
+  await refuseStorage(page);
+  await toPicker(page);
   expect(await warnsOnClose(page)).toBe(true);
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
-  // Still logged in, so still worth asking, behind the story too.
+  await expect(page.getByText('would not keep the login', { exact: false })).toBeVisible();
   expect(await warnsOnClose(page)).toBe(true);
   await button(page, 'Show my recap').click();
   await settled(page);
@@ -525,6 +756,7 @@ test('warns before closing only while a login could be left behind', async ({ pa
 
 test('Back during a slow log out keeps saying so until it is done', async ({ page }) => {
   await toPicker(page, 7);
+  await button(page, 'Log out').click();
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
   const note = page.getByText('Logging out. Keep this page open.');
@@ -550,6 +782,7 @@ test('says so when the session is ended from another device', async ({ page }) =
   await toPicker(page);
   await pick(page, 'Gone session');
   await expect(heading(page)).toHaveText('The session ended');
+  expect(await keptLogin(page)).toBeNull();
 });
 
 test('a log out that fails is never hidden', async ({ page }) => {
@@ -573,9 +806,6 @@ test('going Forward to a forgotten story never hides an open login', async ({ pa
   await page.goBack();
   await expect(button(page, 'Make my recap')).toBeVisible();
   await page.goForward();
-  await page.getByLabel('Phone number').fill('+7 700 000 0001');
-  await button(page, 'Send code').click();
-  await enterCode(page);
   await expect(heading(page)).toHaveText('Who is your bestie?');
 
   // The story's entry is still ahead, but the story is gone.
@@ -586,11 +816,7 @@ test('going Forward to a forgotten story never hides an open login', async ({ pa
 });
 
 test('the end screen does not claim a save the browser refused', async ({ page }) => {
-  await page.addInitScript(() => {
-    Storage.prototype.setItem = () => {
-      throw new Error('full');
-    };
-  });
+  await refuseStorage(page);
   await toPicker(page);
   await pick(page, 'Dana');
   await expect(page.getByText('would not save the recap', { exact: false })).toBeVisible();
@@ -628,7 +854,11 @@ test('a chat export sends its totals once, and nothing if you leave before it is
   expect(await count(page, 'sendCode')).toBe(0);
 });
 
-test.describe('fifteen quiet minutes', () => {
+test.describe('fifteen quiet minutes, with a login the browser would not keep', () => {
+  test.beforeEach(async ({ page }) => {
+    await refuseStorage(page);
+  });
+
   test('log out behind an open story without closing it', async ({ page }) => {
     await page.clock.install();
     await toPicker(page);
@@ -669,6 +899,14 @@ test.describe('fifteen quiet minutes', () => {
     await expect(page.getByText('You are logged out.')).toBeVisible();
     expect(await count(page, 'logOut')).toBe(1);
   });
+});
+
+test('fifteen quiet minutes do not end a kept login', async ({ page }) => {
+  await page.clock.install();
+  await toPicker(page);
+  await page.clock.fastForward('16:00');
+  await expect(heading(page)).toHaveText('Who is your bestie?');
+  expect(await count(page, 'logOut')).toBe(0);
 });
 
 test('rounded totals go once for each count, with no box to tick', async ({ page }) => {

@@ -35,12 +35,16 @@ const FRIENDS = [
 /** A contact the listing does not turn up: only the search finds them. */
 const ELSEWHERE = friend(8, 'Zarina', 'Zarina', 'zarina_k');
 
+/** One record for the page, however many gateways it makes. */
+const log: string[] = [];
+
 export function connect(): Gateway {
-  const log: string[] = [];
   Object.assign(window, { __fake: { marker: FAKE_MARKER, log } });
   const chat = [...createSampleChat().messages].sort((a, b) => b.timestamp - a.timestamp);
   let digit = '';
   let listings = 0;
+  // What importLogin took. A test writes 'ended' or 'offline' into it to choose the answer.
+  let taken = '';
   const pauses: PauseListeners = { chats: () => {}, history: () => {} };
 
   const codeSent = (): SentCode => ({ route: 'app', next: 'sms', wait: 2 });
@@ -82,6 +86,20 @@ export function connect(): Gateway {
       return password === 'open sesame'
         ? Promise.resolve()
         : Promise.reject(new GatewayError('password-invalid'));
+    },
+    // The digit travels in the key, so that what it picks outlives a reload.
+    exportLogin: () => Promise.resolve(`fake-login:${digit}`),
+    importLogin: (key) => {
+      note('importLogin');
+      taken = key;
+      digit = key.slice(-1);
+      return Promise.resolve();
+    },
+    checkLogin: () => {
+      note('checkLogin');
+      if (taken.includes(':ended:')) return Promise.reject(new GatewayError('session-lost'));
+      if (taken.includes(':offline:')) return Promise.reject(new GatewayError('network'));
+      return Promise.resolve();
     },
     myName: () => 'Aida',
     async *friends() {
