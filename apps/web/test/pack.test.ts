@@ -47,7 +47,7 @@ describe('packed messages', () => {
   });
 
   it('are refused when they unpack past what is taken', async () => {
-    expect(await unpack(await zipped(' '.repeat(101_000_000)))).toBeNull();
+    expect(await unpack(await zipped(' '.repeat(31_000_000)))).toBeNull();
   });
 
   it('are refused when they were never packed', async () => {

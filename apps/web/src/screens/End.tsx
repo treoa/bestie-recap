@@ -16,6 +16,7 @@ export function End({
   stuck,
   saved,
   messagesKept,
+  linkWhole,
   loggedIn,
   kept,
   loggingOut,
@@ -36,6 +37,8 @@ export function End({
   saved: boolean;
   /** Whether the messages it was counted from are on the device too. */
   messagesKept: boolean;
+  /** Whether the link it came by carries the messages. */
+  linkWhole: boolean;
   /** The login is still open: it may have been ended behind the story. */
   loggedIn: boolean;
   /** Whether that login stays on the device when you leave. */
@@ -105,7 +108,7 @@ export function End({
           </button>
         )}
         {/* Only a copy of the site with a server behind it can offer this. */}
-        {sharing && !demo && recap && <OtherDevice t={t} recap={recap} arrived={link} />}
+        {sharing && !demo && recap && <OtherDevice t={t} recap={recap} arrived={link} arrivedWhole={linkWhole} />}
         <button type="button" className="button secondary" onClick={onHome}>
           {t.end.home}
         </button>

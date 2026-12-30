@@ -137,7 +137,14 @@ export function remember(
         const before = await done(
           chats(database).get([chat.account, chat.friend]) as IDBRequest<Row | undefined>,
         );
-        if (chat.brought && before && !before.brought) return false;
+        // A link's copy stands in for one read here only where it goes further. Otherwise
+        // a newer recap saved from it would sit beside older messages, and the next count
+        // would take it back.
+        if (chat.brought && before && !before.brought) {
+          if (before.name !== chat.name) return false;
+          const held = await open(database, before);
+          if (held && !((messages[0]?.timestamp ?? 0) > (held[0]?.timestamp ?? 0))) return false;
+        }
         // Logged out meanwhile, here or in another tab: nothing more is put on the device.
         if (!wanted()) return false;
         const store = chats(database, 'readwrite');
@@ -181,6 +188,15 @@ export function recall(
 
 const find = async (database: IDBDatabase, name: string, first: number | null) =>
   (await rows(database)).find((kept) => kept.name === name && kept.first === first);
+
+/** Whether messages for a saved recap are here already. */
+export function holds(name: string, first: number | null): Promise<boolean> {
+  if (!keepsMessages) return Promise.resolve(false);
+  return inTurn(
+    () => using(async (database) => (await find(database, name, first)) !== undefined),
+    false,
+  );
+}
 
 /** What is kept for a saved recap, to go with a copy of it. Null when there is nothing. */
 export function keptFor(name: string, first: number | null): Promise<Kept | null> {

@@ -258,6 +258,34 @@ describe('locked copies of recaps', () => {
     expect(stored(db)).toEqual([{ n: 0, data: 'abc' }]);
   });
 
+  const reserved = (db: ReturnType<typeof setUp>['db']) =>
+    db.prepare("SELECT posts FROM months WHERE month = 'pieces'").get()?.['posts'];
+
+  it('sets room aside for the pieces, and gives it back to whoever may delete', async () => {
+    const { db, env } = setUp();
+    const id = await announce(env, 3);
+    await announce(env, 2);
+    expect(reserved(db)).toBe(5);
+    await ask(env, `/${id}/delete`, hash('wrong'));
+    expect(reserved(db)).toBe(5);
+    await ask(env, `/${id}/delete`, eraser);
+    expect(reserved(db)).toBe(2);
+    await ask(env, `/${id}/delete`, eraser);
+    expect(reserved(db)).toBe(2);
+    // The daily count forgets the copy that never got its pieces.
+    await worker.scheduled(null, env);
+    expect(reserved(db)).toBe(0);
+  });
+
+  it('takes no pieces once the room is all set aside, but still the recap', async () => {
+    const { db, env, copies } = setUp();
+    db.exec("INSERT INTO months VALUES ('pieces', 1199)");
+    expect((await ask(env, '', JSON.stringify({ ...good, parts: 2 }))).status).toBe(507);
+    await announce(env, 1);
+    expect((await ask(env, '', JSON.stringify(good))).status).toBe(201);
+    expect(copies()).toHaveLength(2);
+  });
+
   it('deletes copies that are twelve months old', async () => {
     const { db, env } = setUp();
     for (const age of [0, 11, 12]) {

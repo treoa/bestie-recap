@@ -19,8 +19,8 @@ const KINDS: Record<MessageKind, number> = {
 const NAMES = Object.keys(KINDS) as MessageKind[];
 
 // Far above a year of the busiest chat, and low enough that a crafted copy cannot fill memory.
-const MOST_BYTES = 100_000_000;
-const MOST_MESSAGES = 1_000_000;
+const MOST_BYTES = 30_000_000;
+const MOST_MESSAGES = 500_000;
 const LONGEST_TEXT = 8192;
 
 export async function pack(messages: readonly Message[]): Promise<ArrayBuffer> {

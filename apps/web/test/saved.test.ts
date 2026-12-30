@@ -5,6 +5,7 @@ import type * as Store from '../src/saved.ts';
 import {
   forget,
   forgetAll,
+  forgetWholeLinks,
   keep,
   listSaved,
   savedCopy,
@@ -157,6 +158,23 @@ describe('a build that keeps no messages', () => {
     stored.set('bestie-recap', JSON.stringify({ version: 1, recaps: [{ friend: 'Dana' }] }));
     expect(listSaved()).toEqual([]);
     expect(stored.size).toBe(0);
+  });
+});
+
+describe('links that open a whole chat', () => {
+  it('lose their key with the login and can still delete, and the others are not touched', () => {
+    keep(chat('Dana'), 1);
+    keep(chat('Timur'), 2);
+    const [timur, dana] = listSaved();
+    if (!timur || !dana) throw new Error('two expected');
+    setOnline(dana, { link: 'r=whole', of: 1, whole: true, erase: 'd=whole' });
+    setOnline(timur, { link: 'r=recap', of: 2 });
+    forgetWholeLinks();
+    expect(listSaved().map(({ friend, online }) => [friend, online?.link])).toEqual([
+      ['Timur', 'r=recap'],
+      ['Dana', 'd=whole'],
+    ]);
+    expect(stored.get('bestie-recap')).not.toContain('r=whole');
   });
 });
 

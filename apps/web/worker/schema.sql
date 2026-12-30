@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS totals (
   busiestMonth INTEGER
 );
 CREATE INDEX IF NOT EXISTS totals_month ON totals (month);
--- Posts received each month, which caps how many rows one can add.
+-- Posts received each month, which caps how many rows one can add, and under 'pieces' the
+-- pieces that all copies have announced.
 CREATE TABLE IF NOT EXISTS months (month TEXT PRIMARY KEY, posts INTEGER NOT NULL);
 -- A recap someone asked to open on another device, locked with a key this server never sees.
 -- `eraser` is a hash of what proves the right to delete it.

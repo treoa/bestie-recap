@@ -49,6 +49,15 @@ describe('a link to another device', () => {
     expect(asked.join(' ')).not.toContain(key);
   });
 
+  it('can be deleted by what a log out leaves of it, which cannot read it', async () => {
+    const sent = await putOnline(shared);
+    if (!sent.ok) throw new Error(sent.why);
+    expect(sent.erase).not.toContain(sent.link.split('.')[1] ?? sent.link);
+    expect(await fetchShared(sent.erase)).toEqual({ ok: false, why: 'unreadable' });
+    expect(await takeOffline(sent.erase)).toBe(true);
+    expect(server.copies()).toHaveLength(0);
+  });
+
   it('is a new one each time, under a new key', async () => {
     expect(await made()).not.toBe(await made());
     expect(server.copies()).toHaveLength(2);
@@ -140,9 +149,14 @@ describe('a link that carries the messages', () => {
     const { key, sealed, parts } = await seal(recap, { chat, messages });
     expect(parts.length).toBe(1);
     expect(`${sealed}${parts.join('')}`).not.toContain('salem');
-    expect(await unseal(key, sealed, from(parts))).toEqual({ recap, kept: { chat, messages } });
-    // Without them, the figures the copy was made with.
-    expect(await unseal(key, sealed)).toEqual({ recap });
+    const whole = true;
+    expect(await unseal(key, sealed, from(parts))).toEqual({
+      recap,
+      whole,
+      kept: { chat, messages },
+    });
+    // Without them, the figures the copy was made with, and still known to carry them.
+    expect(await unseal(key, sealed)).toEqual({ recap, whole });
   });
 
   it('shows what this build counts, whatever the copy was made with', async () => {
@@ -172,7 +186,7 @@ describe('a link that carries the messages', () => {
     const stored = () => server.db.prepare('SELECT COUNT(*) AS n FROM parts').get()?.['n'];
     expect(stored()).toBe(1);
     const got = await links.fetchShared(sent.link);
-    expect(got).toEqual({ ok: true, recap, kept: { chat, messages } });
+    expect(got).toEqual({ ok: true, recap, whole: true, kept: { chat, messages } });
     asked = [];
     expect(await links.stillOnline(sent.link)).toBe('there');
     expect(asked).toHaveLength(1);
@@ -183,10 +197,7 @@ describe('a link that carries the messages', () => {
   });
 
   it('goes without them when the server has no room for more', async () => {
-    server.db.exec(
-      "INSERT INTO recaps VALUES ('full', '2026-12', 's', 'e', 1);" +
-        "INSERT INTO parts VALUES ('full', 0, zeroblob(300000000))",
-    );
+    server.db.exec("INSERT INTO months VALUES ('pieces', 1200)");
     const sent = await putOnline(recap, { chat, messages });
     expect(sent).toMatchObject({ ok: true, withMessages: false });
   });

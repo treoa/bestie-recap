@@ -52,3 +52,15 @@ describe('words', () => {
     expect(countableWords('ана Али әлі')).toEqual(['ана', 'али']);
   });
 });
+
+describe('an unbroken run of thousands', () => {
+  // Each of these reaches an address pattern, which would take a second or more on the run.
+  const run = 'a'.repeat(8000);
+  const crafted = `${run} ${run}://x ${run}@b.cd ${run}. salem`;
+
+  it('is dropped before it can stall the count', () => {
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) expect(countableWords(crafted)).toEqual(['salem']);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

@@ -22,7 +22,13 @@ export interface Saved {
   stats: RecapStats;
   /** The locked copy this device put online, and the `savedAt` of the count it holds. */
   /** With `whole`, the copy carries the messages too. */
-  online?: { link: string; of: number; whole?: boolean };
+  online?: {
+    link: string;
+    of: number;
+    whole?: boolean;
+    /** Deletes the copy without reading it: what stays of a whole link after a log out. */
+    erase?: string;
+  };
 }
 
 /** An entry as it was written, in whatever shape an earlier build gave it. */
@@ -213,13 +219,22 @@ export function forget(entry: Saved): boolean {
   return done;
 }
 
+function withoutWholeLink<T extends { online?: Saved['online'] }>(entry: T): T {
+  const { online } = entry;
+  if (!online?.whole) return entry;
+  if (online.erase) return { ...entry, online: { link: online.erase, of: online.of } };
+  const copy = { ...entry };
+  delete copy.online;
+  return copy;
+}
+
 /** A link that opens the whole chat must not stay behind for whoever uses the browser next. */
 export function forgetWholeLinks(): void {
   const recaps = listSaved();
-  if (!recaps.some((entry) => entry.online?.whole)) return;
-  write(
-    recaps.map(({ online, ...entry }) => (online && !online.whole ? { ...entry, online } : entry)),
-  );
+  if (recaps.some((entry) => entry.online?.whole)) write(recaps.map(withoutWholeLink));
+  // Those waiting to be counted again come back with whatever they carry.
+  const waiting = aside();
+  if (waiting.some((entry) => entry.online?.whole)) setAside(waiting.map(withoutWholeLink));
 }
 
 export function forgetAll(): boolean {
@@ -246,11 +261,13 @@ export async function recountSaved(
     if (counted === 'failed') continue;
     // Read again: it may have been deleted while it was counted, here or in another tab.
     const waiting = aside();
-    const rest = waiting.filter(
-      ({ friend, savedAt }) => friend !== old.friend || savedAt !== old.savedAt,
+    const current = waiting.find(
+      ({ friend, savedAt }) => friend === old.friend && savedAt === old.savedAt,
     );
-    if (rest.length === waiting.length) continue;
-    const entry: unknown = { ...old, stats: counted };
+    if (!current) continue;
+    const rest = waiting.filter((other) => other !== current);
+    // As it is now: a log out meanwhile may have taken its link.
+    const entry: unknown = { ...current, stats: counted };
     const shown = listSaved();
     // A newer count of the same chat wins.
     if (isSaved(entry) && !shown.some((kept) => sameChat(kept, entry))) {

@@ -203,7 +203,7 @@ export function App() {
   const logOut = () => {
     const kept = keptLogin();
     forgetLogin();
-      forgetWholeLinks();
+    forgetWholeLinks();
     void forgetAllMessages();
     setLoggedIn(false);
     // Login screens that are open end their own login as they go, its key being off the
@@ -234,7 +234,6 @@ export function App() {
       if (!kept || !unused(kept)) return;
       // The login alone: what was read stays with its recaps, for when they are back.
       forgetLogin();
-      forgetWholeLinks();
       watchLogout(endKept(loadGateway, kept.key));
     }, 0);
     return () => {
@@ -346,6 +345,7 @@ export function App() {
           stuck={stuck}
           saved={recap?.kept !== false}
           messagesKept={recap?.messagesKept === true}
+          linkWhole={recap?.linkWhole === true}
           loggedIn={loggedIn}
           kept={keptLogin() !== null}
           onLogOut={logOutHome}

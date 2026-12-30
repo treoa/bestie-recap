@@ -84,6 +84,8 @@ export const en: Dictionary = {
       'This puts a locked copy online for up to 12 months: the recap and the messages it was counted from, so your other devices can open it and show new figures later. We cannot read it; anyone who has the link can read the whole chat. Database backups keep a deleted copy for up to 30 days more.',
     include: 'Include the messages',
     keepPrivate: 'Do not pass this link on: it opens your whole chat.',
+    keptOnline:
+      'Logging out hides it here and leaves the copy online. Deleting the recap deletes the copy too.',
     without: 'The messages did not fit, so this link carries the recap only.',
     ready: 'Open this link on your phone or laptop.',
     field: 'Link to this recap',
@@ -319,7 +321,7 @@ export const en: Dictionary = {
     points: {
       counted: 'Your messages were counted in this browser and their text was not kept.',
       countedKept:
-        'Your messages were counted in this browser and are kept here, locked, until you log out.',
+        'Your messages were counted in this browser and are kept here, locked. Logging out or deleting the recap removes them.',
       saved: 'The recap is saved on this device: delete it from My recaps.',
       kept: 'This browser stays logged in. Log out when you are done, above all on a shared computer.',
       stillIn: 'You are still logged in. Going back to the start logs you out.',

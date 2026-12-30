@@ -6,7 +6,8 @@ import type { Dictionary } from '../i18n/dictionary.ts';
 import { keptFor, type Kept } from '../messages.ts';
 import { savedCopy, setOnline } from '../saved.ts';
 import type { Shared } from '../share/check.ts';
-import { putOnline, stillOnline, takeOffline } from '../share/link.ts';
+import { copyOf, isLink, putOnline, stillOnline, takeOffline } from '../share/link.ts';
+import { keptLogin } from '../telegram/kept-login.ts';
 
 interface Ready {
   at: 'ready';
@@ -31,17 +32,21 @@ export function OtherDevice({
   t,
   recap,
   arrived,
+  arrivedWhole = false,
 }: {
   t: Dictionary;
   recap: Shared;
   /** The link this recap came by, when it did. */
   arrived?: string | undefined;
+  /** Whether that link carries the messages. */
+  arrivedWhole?: boolean;
 }) {
   const [state, setState] = useState<State>({ at: 'closed' });
   const words = t.other;
   // The messages this recap was counted from, where this device has them.
   const [kept, setKept] = useState<Kept | null>(null);
   const [include, setInclude] = useState(true);
+  const [login, setLogin] = useState<string>();
   const show = (link: string, unkept: boolean, whole: boolean, left = false) => {
     setState({ at: 'ready', link, copied: false, problem: false, unkept, whole, left });
   };
@@ -50,15 +55,18 @@ export function OtherDevice({
   const open = async () => {
     // A copy already made of this very count is shown again rather than made twice.
     const entry = savedCopy(recap);
-    const made = entry?.online?.of === entry?.savedAt ? entry?.online?.link : undefined;
+    const online = entry?.online;
+    // What a log out left of a link can delete the copy, and is not one to show.
+    const made =
+      online && online.of === entry.savedAt && isLink(`#${online.link}`) ? online.link : undefined;
     const known = made ?? arrived;
     setState({ at: 'checking' });
+    setLogin(keptLogin()?.key);
     const found = await lookUp();
     setKept(found);
     // It may have been deleted from the other device.
     if (!known || (await stillOnline(known)) === 'gone') setState({ at: 'ask' });
-    // Whether a link that arrived brought messages shows in whether they are here now.
-    else show(known, !made, made ? entry?.online?.whole === true : true);
+    else show(known, !made, made ? entry?.online?.whole === true : arrivedWhole);
   };
 
   const make = async () => {
@@ -78,8 +86,15 @@ export function OtherDevice({
       setState({ at: 'failed', why: sent.why });
       return;
     }
-    const { link, withMessages: whole } = sent;
-    const noted = entry ? setOnline(entry, { link, of: entry.savedAt, whole }) : false;
+    const { link, erase, withMessages: whole } = sent;
+    // Logged out while it was going up: a link that opens the chat must not be left here.
+    if (whole && keptLogin()?.key !== login) {
+      await takeOffline(link);
+      setState({ at: 'closed' });
+      return;
+    }
+    const online = entry && { link, of: entry.savedAt, whole, ...(whole && { erase }) };
+    const noted = entry ? setOnline(entry, online) : false;
     show(link, !noted, whole, carried !== undefined && !whole);
   };
 
@@ -89,7 +104,9 @@ export function OtherDevice({
       return;
     }
     const entry = savedCopy(recap);
-    if (entry?.online?.link === ready.link) setOnline(entry, undefined);
+    if (entry?.online && copyOf(entry.online.link) === copyOf(ready.link)) {
+      setOnline(entry, undefined);
+    }
     setState({ at: 'erased' });
   };
 
@@ -152,6 +169,7 @@ export function OtherDevice({
           </div>
           <p className="hint">{words.hint}</p>
           {state.whole && <p className="hint">{words.keepPrivate}</p>}
+          {state.whole && !state.unkept && <p className="hint">{words.keptOnline}</p>}
           {state.left && <p className="hint">{words.without}</p>}
           {state.unkept && <p className="hint">{words.unkept}</p>}
           {state.problem && (

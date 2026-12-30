@@ -124,7 +124,10 @@ export default function Mine({
   const stop = useCallback(
     async (reason: StopReason) => {
       // The login was ended from elsewhere: what was read with it goes too.
-      if (reason === 'sessionLost') void forgetAllMessages();
+      if (reason === 'sessionLost') {
+        void forgetAllMessages();
+        forgetWholeLinks();
+      }
       setProblem(null);
       setStep({ at: 'leaving' });
       const farewell = await leave(true);

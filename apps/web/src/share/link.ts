@@ -15,6 +15,13 @@ import { SERVER } from './numbers.ts';
 /** What follows the '#': where the copy is, then the key to it. */
 const LINK = /^#?r=([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
 
+/** What a device keeps once it may no longer read a copy: enough to delete it. */
+const ERASE_ONLY = /^d=([A-Za-z0-9_-]{22})\.([0-9a-f]{64})$/;
+
+/** Where the copy is, from a link or from what is left of one. */
+export const copyOf = (link: string): string | undefined =>
+  (LINK.exec(link) ?? ERASE_ONLY.exec(link))?.[1];
+
 /** True for an address that is meant to be a link, whole or not. */
 export const isLink = (hash: string): boolean => hash.startsWith('#r=');
 
@@ -91,6 +98,8 @@ function readCarried(value: unknown): Carried | null {
 
 export interface Opened {
   recap: Shared;
+  /** The copy carries messages, so whoever holds the link can read the chat. */
+  whole?: boolean;
   /** The messages that came with it, to be kept if the recap is saved. */
   kept?: Kept;
 }
@@ -113,10 +122,11 @@ export async function unseal(
   } catch {
     return null;
   }
-  const carried = part && readCarried(value?.chat);
-  if (!carried) {
+  const carried = readCarried(value?.chat);
+  const whole = carried ? { whole: true } : {};
+  if (!part || !carried) {
     const recap = value?.v === VERSION ? readShared(value) : null;
-    return recap && { recap };
+    return recap && { recap, ...whole };
   }
   const texts: string[] = [];
   for (let n = 0; n < carried.parts; n++) texts.push(await part(n));
@@ -132,7 +142,7 @@ export async function unseal(
     if (!recap) return null;
     const first = stats.firstMessage?.timestamp ?? null;
     const chat = { account, friend, year, name: recap.friend, first, timeZone };
-    return { recap, kept: { chat, messages } };
+    return { recap, ...whole, kept: { chat, messages } };
   } catch {
     return null;
   }
@@ -151,16 +161,18 @@ const send = (path: string, init?: { body: string }) =>
   });
 
 export type Sent =
-  | { ok: true; link: string; withMessages: boolean }
+  | { ok: true; link: string; erase: string; withMessages: boolean }
   | { ok: false; why: 'full' | 'refused' | 'offline' };
 
 /** Locks the recap, and the messages when given, and leaves the copy with the server. */
 export async function putOnline(recap: Shared, kept?: Kept): Promise<Sent> {
+  let link = '';
   try {
     const { key, sealed, parts } = await seal(recap, kept);
     // Never upload what the other device would refuse to open.
     if (sealed.length > MAX_SEALED || !readShared(recap)) return { ok: false, why: 'refused' };
-    const check = await sha256(await eraserFor(key));
+    const eraser = await eraserFor(key);
+    const check = await sha256(eraser);
     const answer = await send('', {
       body: JSON.stringify({ sealed, check, parts: parts.length }),
     });
@@ -168,8 +180,8 @@ export async function putOnline(recap: Shared, kept?: Kept): Promise<Sent> {
     if (answer.status === 507 && kept) return await putOnline(recap);
     if (answer.status !== 201) return { ok: false, why: answer.status === 503 ? 'full' : 'offline' };
     const id = await answer.text();
-    const link = `r=${id}.${key}`;
-    if (!LINK.test(link)) return { ok: false, why: 'offline' };
+    if (!LINK.test(`r=${id}.${key}`)) return { ok: false, why: 'offline' };
+    link = `r=${id}.${key}`;
     for (const [n, part] of parts.entries()) {
       if ((await send(`/${id}/part/${String(n)}`, { body: part })).status !== 204) {
         // Half a copy opens nowhere.
@@ -177,8 +189,10 @@ export async function putOnline(recap: Shared, kept?: Kept): Promise<Sent> {
         return { ok: false, why: 'offline' };
       }
     }
-    return { ok: true, link, withMessages: parts.length > 0 };
+    return { ok: true, link, erase: `d=${id}.${eraser}`, withMessages: parts.length > 0 };
   } catch {
+    // The copy may be whole all the same, with nobody to hold its link.
+    if (link) await takeOffline(link);
     return { ok: false, why: 'offline' };
   }
 }
@@ -209,7 +223,7 @@ export async function fetchShared(link: string): Promise<Fetched> {
 
 /** Whether the server still has the copy, without fetching what is in it. */
 export async function stillOnline(link: string): Promise<'there' | 'gone' | 'offline'> {
-  const [, id] = LINK.exec(link) ?? [];
+  const id = copyOf(link);
   if (!id) return 'gone';
   try {
     const { status } = await send(`/${id}`);
@@ -222,9 +236,12 @@ export async function stillOnline(link: string): Promise<'there' | 'gone' | 'off
 /** True once the server has no copy. */
 export async function takeOffline(link: string): Promise<boolean> {
   const [, id, key] = LINK.exec(link) ?? [];
-  if (!id || !key) return false;
+  const [, left, eraser] = ERASE_ONLY.exec(link) ?? [];
+  const where = id ?? left;
+  if (!where) return false;
   try {
-    const answer = await send(`/${id}/delete`, { body: await eraserFor(key) });
+    const proof = key ? await eraserFor(key) : (eraser ?? '');
+    const answer = await send(`/${where}/delete`, { body: proof });
     return answer.status === 204;
   } catch {
     return false;

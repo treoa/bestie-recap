@@ -84,6 +84,7 @@ export interface Dictionary {
     noteWithMessages: string;
     include: string;
     keepPrivate: string;
+    keptOnline: string;
     without: string;
     ready: string;
     field: string;

@@ -30,8 +30,8 @@ type Answer = [status: number, text?: string];
 const ROWS_A_MONTH = 10_000;
 const COPIES_A_MONTH = 1_000;
 const MAX_TOTALS = 1024;
-// What all the copies' messages may take, which leaves the database room for the rest.
-const MAX_STORED = 300_000_000;
+// Pieces all copies may announce together, 300 MB at most, which leaves room for the rest.
+const MAX_PIECES = 1_200;
 
 // A running count, so that a post reads one row and not the whole month. It stops one past
 // the limit, after which a post writes nothing.
@@ -43,16 +43,28 @@ const columns = ['month', ...SHARED_FIELDS];
 const INSERT =
   `INSERT INTO totals (${columns.join(', ')}) ` +
   `SELECT ${columns.map(() => '?').join(', ')} ${WITHIN}`;
+// The room is checked inside the insert, in the same transaction as the reservation, so that
+// posts arriving together cannot all pass it.
 const KEEP_COPY =
-  `INSERT INTO recaps (id, month, sealed, eraser, pieces) SELECT ?, ?, ?, ?, ? ${WITHIN}`;
-const STORED = 'SELECT COALESCE(SUM(LENGTH(data)), 0) AS used FROM parts';
-// One of each number the copy announced, and none once the room is gone.
+  `INSERT INTO recaps (id, month, sealed, eraser, pieces) SELECT ?, ?, ?, ?, ? ${WITHIN} ` +
+  "AND COALESCE((SELECT posts FROM months WHERE month = 'pieces'), 0) + ? <= ?";
+// The pieces announced, kept as a running count in `months` under a name of its own.
+const RESERVED = "SELECT posts FROM months WHERE month = 'pieces'";
+const RESERVE =
+  "INSERT INTO months (month, posts) SELECT 'pieces', ? " +
+  'WHERE EXISTS (SELECT 1 FROM recaps WHERE id = ?) ' +
+  'ON CONFLICT (month) DO UPDATE SET posts = posts + excluded.posts';
+// One of each number the copy announced. The room was set aside when it was.
 const KEEP_PART =
   'INSERT OR IGNORE INTO parts (id, n, data) SELECT ?, ?, ? ' +
-  'WHERE EXISTS (SELECT 1 FROM recaps WHERE id = ? AND pieces > ?) ' +
-  `AND (${STORED}) <= ?`;
-// Pieces whose copy is gone.
-const STRAY = 'DELETE FROM parts WHERE id NOT IN (SELECT id FROM recaps)';
+  'WHERE EXISTS (SELECT 1 FROM recaps WHERE id = ? AND pieces > ?)';
+// For whoever may delete a copy: its room and its pieces, while its row still says whose.
+const RELEASE =
+  'UPDATE months SET posts = posts - ' +
+  'COALESCE((SELECT pieces FROM recaps WHERE id = ? AND eraser = ?), 0) ' +
+  "WHERE month = 'pieces'";
+const DROP_PARTS =
+  'DELETE FROM parts WHERE id = ? AND EXISTS (SELECT 1 FROM recaps WHERE id = ? AND eraser = ?)';
 // '<=', so that nothing is ever kept for longer than twelve months.
 const OLD = "WHERE month <= strftime('%Y-%m', 'now', '-12 months')";
 
@@ -134,8 +146,8 @@ async function keepCopy(request: Request, env: Env): Promise<Answer> {
     return [400];
   }
   if (parts > 0) {
-    const used = Number((await env.DB.prepare(STORED).first())?.['used']);
-    if (used + parts * PART > MAX_STORED) return [507];
+    const used = Number((await env.DB.prepare(RESERVED).first())?.['posts'] ?? 0);
+    if (used + parts > MAX_PIECES) return [507];
   }
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const id = btoa(String.fromCharCode(...bytes))
@@ -146,7 +158,11 @@ async function keepCopy(request: Request, env: Env): Promise<Answer> {
   const counter = `copies:${month}`;
   await env.DB.batch([
     env.DB.prepare(COUNT).bind(counter, COPIES_A_MONTH),
-    env.DB.prepare(KEEP_COPY).bind(id, month, sealed, check, parts, counter, COPIES_A_MONTH),
+    env.DB.prepare(KEEP_COPY).bind(
+      ...[id, month, sealed, check, parts],
+      ...[counter, COPIES_A_MONTH, parts, MAX_PIECES],
+    ),
+    env.DB.prepare(RESERVE).bind(parts, id),
   ]);
   return (await exists(env, id)) ? [201, id] : [503];
 }
@@ -161,9 +177,7 @@ async function keepPart(request: Request, env: Env, id: string, n: number): Prom
   const data = await readShort(request, PART);
   if (data === null) return [413];
   if (!/^[A-Za-z0-9_-]+$/.test(data)) return [400];
-  await env.DB.prepare(KEEP_PART)
-    .bind(id, n, data, id, n, MAX_STORED - data.length)
-    .run();
+  await env.DB.prepare(KEEP_PART).bind(id, n, data, id, n).run();
   const kept = await env.DB.prepare('SELECT 1 AS found FROM parts WHERE id = ? AND n = ?')
     .bind(id, n)
     .first();
@@ -180,9 +194,11 @@ async function givePart(env: Env, id: string, n: number): Promise<Answer> {
 async function eraseCopy(request: Request, env: Env, id: string): Promise<Answer> {
   const eraser = await readShort(request, 64);
   if (eraser === null) return [413];
+  const proof = await sha256(eraser);
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM recaps WHERE id = ? AND eraser = ?').bind(id, await sha256(eraser)),
-    env.DB.prepare(STRAY),
+    env.DB.prepare(RELEASE).bind(id, proof),
+    env.DB.prepare(DROP_PARTS).bind(id, id, proof),
+    env.DB.prepare('DELETE FROM recaps WHERE id = ? AND eraser = ?').bind(id, proof),
   ]);
   // Still there: the one asking did not hold the link.
   return (await exists(env, id)) ? [403] : [204];
@@ -225,6 +241,11 @@ export default {
     await env.DB.prepare(
       'DELETE FROM recaps WHERE pieces > (SELECT COUNT(*) FROM parts WHERE parts.id = recaps.id)',
     ).run();
-    await env.DB.prepare(STRAY).run();
+    await env.DB.prepare('DELETE FROM parts WHERE id NOT IN (SELECT id FROM recaps)').run();
+    // Counted afresh once a day, which also gives back what was deleted here.
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO months (month, posts) SELECT 'pieces', " +
+        'COALESCE(SUM(pieces), 0) FROM recaps',
+    ).run();
   },
 };

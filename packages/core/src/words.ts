@@ -41,9 +41,15 @@ const STOP_WORDS = new Set(
   [...ENGLISH, ...RUSSIAN, ...KAZAKH, ...KAZAKH_PLAIN].map((word) => fold(normalize(word))),
 );
 
+// The address patterns take time with the square of an unbroken run, and no word is this
+// long: longer runs are dropped before they see one.
+const LONGEST_RUN = 128;
+const cut = (text: string): string =>
+  text.replace(/\S+/gu, (run) => (run.length > LONGEST_RUN ? ' ' : run));
+
 function stripAddresses(text: string): string {
   // The includes() guards skip patterns that would otherwise backtrack over every long word.
-  let rest = text;
+  let rest = /[.@]|:\/\//u.test(text) ? cut(text) : text;
   if (rest.includes('://')) rest = rest.replace(SCHEME_URL, ' ');
   // E-mails go before domains, which would otherwise eat the host and leave the name behind.
   if (rest.includes('@')) rest = rest.replace(EMAIL, ' ');
@@ -87,9 +93,12 @@ export function countableWords(text: string): string[] {
   return tokens(text).filter(countable);
 }
 
+const withoutLinks = (text: string): string =>
+  text.includes('://') ? cut(text).replace(LINK, ' ') : text;
+
 export function isShout(text: string): boolean {
-  const said = text.replace(LINK, ' ');
+  const said = withoutLinks(text);
   return !SMALL.test(said) && (said.match(CAPITALS)?.length ?? 0) >= MIN_LETTERS;
 }
 
-export const isQuestion = (text: string): boolean => /[?？]/u.test(text.replace(LINK, ' '));
+export const isQuestion = (text: string): boolean => /[?？]/u.test(withoutLinks(text));

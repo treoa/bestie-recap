@@ -3,6 +3,7 @@
 
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { FAKE_ORIGIN } from '../playwright.config.ts';
+import { pack } from '../src/pack.ts';
 import { ORIGIN, SERVER, setUp } from '../test/server.ts';
 import worker from '../worker/index.ts';
 import { card, next, settled, test } from './helpers.ts';
@@ -213,6 +214,146 @@ test('the messages go with the link, and the other device counts from them with 
   await expect(button(laptop, 'My recaps (1)')).toBeVisible();
 });
 
+test('logging out leaves no key to the chat here, and the link still works', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const key = link.split('.').at(-1) ?? link;
+  expect(JSON.stringify(await entries(page))).toContain(key);
+  await button(page, 'Log out').click();
+  await expect.poll(async () => JSON.stringify(await entries(page))).not.toContain(key);
+  const laptop = await otherDevice(page);
+  await laptop.goto(link);
+  await expect(button(laptop, 'Save and watch')).toBeVisible();
+});
+
+test('a week away ends the login and keeps the link that opens the chat', async ({ page }) => {
+  await count(page);
+  await makeLink(page);
+  await page.evaluate(() => {
+    const kept = JSON.parse(localStorage.getItem('bestie-recap-login') ?? '{}') as object;
+    const usedAt = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    localStorage.setItem('bestie-recap-login', JSON.stringify({ ...kept, usedAt }));
+  });
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('bestie-recap-login')))
+    .toBeNull();
+  expect((await entries(page))[0]).toHaveProperty('online.whole', true);
+});
+
+test('a recap saved without its messages takes them from a later link', async ({ page }) => {
+  await count(page);
+  await button(page, 'Open on another device').click();
+  await page.getByLabel('Include the messages').uncheck();
+  await button(page, 'Make the link').click();
+  await expect(linkField(page)).toHaveValue(/#r=/);
+  const laptop = await otherDevice(page);
+  await openAndSave(laptop, await linkField(page).inputValue());
+  expect(await chatsKept(laptop)).toBe(0);
+
+  await button(page, 'Delete the online copy').click();
+  await expect(page.getByText('The online copy is deleted.', { exact: false })).toBeVisible();
+  await page.goto('/');
+  await button(page, 'My recaps (1)').click();
+  const link = await makeLink(page);
+  await laptop.goto('/');
+  // The same recap as before, now with something to keep: asked about, not only shown.
+  await openAndSave(laptop, link);
+  await expect.poll(() => chatsKept(laptop)).toBe(1);
+});
+
+test('the device that opened a link is warned before passing it on', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  const laptop = await otherDevice(page);
+  await laptop.goto(link);
+  await button(laptop, 'Watch without saving').click();
+  await walkStory(laptop);
+  await button(laptop, 'Open on another device').click();
+  await expect(laptop.getByText('it opens your whole chat', { exact: false })).toBeVisible();
+  // This device keeps no record of the copy, so nothing here promises to delete it.
+  await expect(laptop.getByText('Deleting the recap', { exact: false })).toHaveCount(0);
+  expect(await chatsKept(laptop)).toBe(0);
+});
+
+/** Whether the one chat kept here arrived by a link. */
+const brought = (page: Page) =>
+  page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve) => {
+      const asked = indexedDB.open('bestie-recap-messages');
+      asked.onsuccess = () => {
+        resolve(asked.result);
+      };
+    });
+    const rows = await new Promise<{ brought?: boolean }[]>((resolve) => {
+      const asked = database.transaction('chats').objectStore('chats').getAll();
+      asked.onsuccess = () => {
+        resolve(asked.result as { brought?: boolean }[]);
+      };
+    });
+    database.close();
+    return rows.map((row) => row.brought === true);
+  });
+
+/** Puts one message of that time in place of what is kept, as if it had been read here. */
+async function readUpTo(page: Page, timestamp: number) {
+  const packed = await pack([{ id: 1, timestamp, sender: 'me', kind: 'text', text: 'salem' }]);
+  await page.evaluate(
+    async (base64) => {
+      const done = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve) => {
+          request.onsuccess = () => {
+            resolve(request.result);
+          };
+        });
+      const database = await done(indexedDB.open('bestie-recap-messages'));
+      const chats = () => database.transaction('chats', 'readwrite').objectStore('chats');
+      const lock = database.transaction('lock').objectStore('lock');
+      const key = await done(lock.get(1) as IDBRequest<CryptoKey>);
+      const [row] = await done(chats().getAll() as IDBRequest<object[]>);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes);
+      await done(chats().put({ ...row, brought: false, iv, data }));
+      database.close();
+    },
+    Buffer.from(packed).toString('base64'),
+  );
+}
+
+test('messages from a link replace older ones kept here, and never later ones', async ({
+  page,
+}) => {
+  await count(page);
+  const link = await makeLink(page);
+  expect(await brought(page)).toEqual([false]);
+  // With the recap gone from the list, the link asks before it is saved again.
+  const saveFromLink = async () => {
+    await page.evaluate(() => {
+      localStorage.removeItem('bestie-recap');
+    });
+    await page.goto('/');
+    await openAndSave(page, link);
+    await walkStory(page);
+    // Looks up the messages after whatever saving did with them.
+    await button(page, 'Open on another device').click();
+    await expect(linkField(page)).toBeVisible();
+  };
+
+  await readUpTo(page, Date.UTC(2026, 0, 2));
+  await saveFromLink();
+  expect(await brought(page)).toEqual([true]);
+
+  await readUpTo(page, Date.UTC(2026, 11, 31, 12));
+  await saveFromLink();
+  expect(await brought(page)).toEqual([false]);
+
+  // A device that only ever had the link keeps them, marked as brought.
+  const laptop = await otherDevice(page);
+  await openAndSave(laptop, link);
+  await expect.poll(() => brought(laptop)).toEqual([true]);
+});
+
 test('a link made without the messages carries the recap only', async ({ page }) => {
   await count(page);
   await button(page, 'Open on another device').click();
@@ -226,6 +367,11 @@ test('a link made without the messages carries the recap only', async ({ page })
   const laptop = await otherDevice(page);
   await openAndSave(laptop, await linkField(page).inputValue());
   expect(await chatsKept(laptop)).toBe(0);
+  // Nor is this device told that the link opens the chat.
+  await walkStory(laptop);
+  await button(laptop, 'Open on another device').click();
+  await expect(linkField(laptop)).toBeVisible();
+  await expect(laptop.getByText('it opens your whole chat', { exact: false })).toHaveCount(0);
 });
 
 test('shows the same link again rather than making a second copy', async ({ page }) => {
@@ -310,12 +456,31 @@ test('its own link, opened where it was made, changes nothing', async ({ page })
   await count(page);
   const link = await makeLink(page);
   const before = await entries(page);
-  await button(page, 'Log out').click();
+  await page.goto('/');
   await page.goto(link);
-  // Already here, so there is nothing to ask.
+  // Already here, messages and all, so there is nothing to ask.
   await expect(card(page)).toBeVisible();
   expect(await entries(page)).toEqual(before);
   await walkStory(page);
+  await button(page, 'Open on another device').click();
+  await expect(linkField(page)).toHaveValue(link);
+  expect(server.copies()).toHaveLength(1);
+});
+
+test('after a log out its own link asks before putting the messages back', async ({ page }) => {
+  await count(page);
+  const link = await makeLink(page);
+  await button(page, 'Log out').click();
+  await expect(button(page, 'My recaps (1)')).toBeVisible();
+  const before = await entries(page);
+  await page.goto(link);
+  await button(page, 'Watch without saving').click();
+  await expect(card(page)).toBeVisible();
+  expect(await entries(page)).toEqual(before);
+  expect(await chatsKept(page)).toBe(0);
+  await walkStory(page);
+  // The recap is still saved here, whatever was tapped.
+  await expect(page.getByText('It is not saved', { exact: false })).toHaveCount(0);
   await button(page, 'Open on another device').click();
   await expect(linkField(page)).toHaveValue(link);
   expect(server.copies()).toHaveLength(1);
@@ -351,8 +516,10 @@ test('deleting a saved recap deletes its online copy too', async ({ page }) => {
   await button(page, 'My recaps (1)').click();
   await expect(page.getByText('also deletes its online copy', { exact: false })).toBeVisible();
   await listFits(page);
+  // The log out left no key, so there is no link to show: only the right to delete.
   await button(page, 'Open on another device').click();
-  await expect(linkField(page)).toBeVisible();
+  await expect(button(page, 'Make the link')).toBeVisible();
+  await expect(linkField(page)).toHaveCount(0);
   await listFits(page);
   await button(page, /^Delete Aida/).click();
   await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
@@ -364,7 +531,11 @@ test.describe('a server that refuses', () => {
 
   test('keeps a recap whose online copy could not be deleted', async ({ page }) => {
     await count(page);
-    await makeLink(page);
+    // Without the messages: a link that opens the chat is forgotten at log out.
+    await button(page, 'Open on another device').click();
+    await page.getByLabel('Include the messages').uncheck();
+    await button(page, 'Make the link').click();
+    await expect(linkField(page)).toHaveValue(/#r=/);
     await button(page, 'Log out').click();
     await button(page, 'My recaps (1)').click();
     await page.context().route('**/api/recap/**', (route) => route.fulfill({ status: 403 }));

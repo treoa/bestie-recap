@@ -13,6 +13,8 @@ export interface Recap {
   kept?: boolean;
   /** The messages it was counted from are on the device. */
   messagesKept?: boolean;
+  /** The link it came by carries the messages. */
+  linkWhole?: boolean;
 }
 
 /** The demo goes through the same core code as a real chat will. */

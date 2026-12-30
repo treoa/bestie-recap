@@ -171,7 +171,12 @@ user's device (below); `pages:build` sets it too.
   sent to the Worker, which therefore cannot read any of it. **Anyone who has such a link
   can read the whole chat** and delete the copy. The device that made the link can delete it
   while that recap is still saved there; a device that opened it can delete it until the
-  page is left. A recap arriving by link is checked field by field, messages included, and
+  page is left. Logging out, or Telegram ending the login, leaves the device only the means to
+  delete the copy of a link that opens the chat, not the key to read it, so that whoever uses the browser next cannot take it; the copy stays up and the
+  link keeps working. Deleting the recap still deletes the copy. After the
+  unused week the messages stay, so whoever uses the browser can still make a new link.
+  Messages a link brought are used to count that recap again and never to shorten a later
+  reading. They replace messages read on the device only where they go further. A recap arriving by link is checked field by field, messages included, and
   saved only on a tap. The browser's own history can keep the whole link, key included, so
   on a shared computer delete the online copy. All this protects against a leaked database,
   not against a changed site: whoever can publish the site can read anything it handles.
@@ -197,7 +202,9 @@ user's device (below); `pages:build` sets it too.
   a message edited or deleted in Telegram since stays in the copy as it was. When a new
   build has a new figure, saved recaps are counted again from the copies on the next visit;
   one with no copy is dropped, as before. A figure built from something the copy does not
-  hold, such as reactions, would still need one full reading.
+  hold, such as reactions, would still need one full reading. Safari deletes what a site has
+  stored after [seven days of Safari use](https://webkit.org/tracking-prevention/) without a
+  tap on it, unless the site is on the home screen, so there the link is what lasts.
 - Login reads only: it lists chats, asks for Telegram's most-messaged ranking, reads each
   chat you pick and, if you search, reads your contact list and sends the typed text to
   Telegram's search.
@@ -292,8 +299,9 @@ pnpm exec wrangler d1 execute bestie-recap-stats --remote --command "SELECT * FR
 ```
 
 The free plan allows 500 MB for the database and 100,000 written rows a day. Copies are
-capped at 1,000 a month, the recap in each at 32 KB, its messages at about 8 MB, and all
-messages together at 300 MB; past that a link carries the recap only. Anyone can post
+capped at 1,000 a month, the recap in each at 32 KB, its messages at about 6 MB packed, and
+all messages together at 1,200 pieces of up to 250 KB (about 1,200 small chats, or 60 to 80
+of 100,000 messages); past that a link carries the recap only. Anyone can post
 made-up rows or copies up to the caps, since the Worker looks at no address, so a stranger
 could use up the room for messages.
 

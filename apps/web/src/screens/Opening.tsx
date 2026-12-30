@@ -6,7 +6,7 @@ import { createCardContext } from '../cards/context.ts';
 import { describeCard, renderCard } from '../cards/index.ts';
 import type { Recap } from '../demo.ts';
 import type { Dictionary } from '../i18n/dictionary.ts';
-import { remember, type Kept } from '../messages.ts';
+import { holds, remember, type Kept } from '../messages.ts';
 import { isFull, keep, savedCopy, savedFor, toRecap } from '../saved.ts';
 import type { Shared } from '../share/check.ts';
 import { fetchShared, type Fetched } from '../share/link.ts';
@@ -59,6 +59,9 @@ export function Opening({
 }) {
   const [why, setWhy] = useState<Why | null>(null);
   const [found, setFound] = useState<{ recap: Recap; kept?: Kept | undefined } | null>(null);
+  // Said with the recap, for the screen that offers the link again.
+  const marked = (recap: Recap, linkWhole: boolean | undefined): Recap =>
+    linkWhole ? { ...recap, linkWhole } : recap;
   const [attempt, setAttempt] = useState(0);
 
   /** The messages that came along are kept only beside a saved recap. */
@@ -66,19 +69,21 @@ export function Opening({
     if (kept) void remember({ ...kept.chat, brought: true }, kept.messages);
   };
 
-  const arrived = useEffectEvent((got: Fetched) => {
+  const arrived = useEffectEvent((got: Fetched, held: boolean) => {
     const recap = got.ok ? drawable(got.recap, t) : null;
     if (!got.ok || !recap) setWhy(got.ok ? 'unreadable' : got.why);
-    // Already here: nothing to ask.
-    else if (savedCopy(recap)) {
-      onStory({ ...recap, kept: true });
-    } else setFound({ recap, kept: got.kept });
+    // Already here, messages and all: nothing to ask.
+    else if (savedCopy(recap) && held) {
+      onStory({ ...marked(recap, got.whole), kept: true });
+    } else setFound({ recap: marked(recap, got.whole), kept: got.kept });
   });
 
   useEffect(() => {
     let left = false;
-    void fetchShared(link).then((got) => {
-      if (!left) arrived(got);
+    void fetchShared(link).then(async (got) => {
+      // A recap saved without its messages is asked about again when a link brings them.
+      const held = !got.ok || !got.kept || (await holds(got.kept.chat.name, got.kept.chat.first));
+      if (!left) arrived(got, held);
     });
     return () => {
       left = true;
@@ -131,7 +136,7 @@ export function Opening({
             type="button"
             className="button secondary"
             onClick={() => {
-              onStory({ ...found.recap, kept: false });
+              onStory({ ...found.recap, kept: savedCopy(found.recap) !== undefined });
             }}
           >
             {t.opening.once}
