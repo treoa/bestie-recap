@@ -1,6 +1,6 @@
-// A stand-in for Telegram, built only in the "fake" mode for the browser tests. The last
-// digit of the phone number picks what goes wrong. It keeps to the same rules as the real
-// one, and records which calls were made (never what was typed) for the tests to read.
+// Fake Telegram client, only built in "fake" mode for browser tests. The last digit of the phone
+// number picks a failure to simulate. It follows the same rules as the real client and records
+// which calls were made (never what was typed) so tests can check.
 
 import { createSampleChat } from '@bestie/core/sample';
 import {
@@ -32,10 +32,10 @@ const FRIENDS = [
   friend(7, 'Әлия', 'Әлия Қайратқызы'),
 ];
 
-/** A contact the listing does not turn up: only the search finds them. */
+/** Only found by search, not in the chat list. */
 const ELSEWHERE = friend(8, 'Zarina', 'Zarina', 'zarina_k');
 
-/** One record for the page, however many gateways it makes. */
+/** One record per page, however many gateways are created. */
 const log: string[] = [];
 
 export function connect(): Gateway {
@@ -43,7 +43,7 @@ export function connect(): Gateway {
   const chat = [...createSampleChat().messages].sort((a, b) => b.timestamp - a.timestamp);
   let digit = '';
   let listings = 0;
-  // What importLogin took. A test writes 'ended' or 'offline' into it to choose the answer.
+  // What importLogin received. Tests set it to 'ended' or 'offline' to pick the result.
   let taken = '';
   const pauses: PauseListeners = { chats: () => {}, history: () => {} };
 
@@ -68,7 +68,7 @@ export function connect(): Gateway {
           note('scanStopped');
           reject(new GatewayError('network'));
         });
-        // A test stands in for the phone that scans.
+        // Lets a test act as the phone scanning the code.
         Object.assign(window, {
           __scan: (answer: 'password' | 'signed-in' | 'clock') => {
             onScanned();
@@ -93,7 +93,7 @@ export function connect(): Gateway {
     signIn: (code) => {
       note('signIn');
       if (digit === '3') return Promise.reject(new GatewayError('no-account'));
-      // 33333: the request is never answered, so it may or may not have signed us in.
+      // 33333: the request never gets an answer, so we may or may not be signed in.
       if (code === '33333') return Promise.reject(new GatewayError('network'));
       if (code === '22222') return Promise.reject(new GatewayError('code-expired'));
       if (code !== '12345') return Promise.reject(new GatewayError('code-invalid'));
@@ -106,7 +106,7 @@ export function connect(): Gateway {
         ? Promise.resolve()
         : Promise.reject(new GatewayError('password-invalid'));
     },
-    // The digit travels in the key, so that what it picks outlives a reload.
+    // The digit is stored in the key, so its behaviour survives a reload.
     exportLogin: () => Promise.resolve(`fake-login:${digit}`),
     importLogin: (key) => {
       note('importLogin');
@@ -125,7 +125,7 @@ export function connect(): Gateway {
     async *friends() {
       note('friends');
       await Promise.resolve();
-      // 8: the first listing breaks off, the second is made to wait and then finishes.
+      // 8: the first chat listing fails, the second waits and then succeeds.
       if (digit === '8') {
         if (listings++ === 0) {
           yield { friends: FRIENDS.slice(0, 1), checked: 3, joinedOnly: 0, unreadable: 0 };
@@ -143,7 +143,7 @@ export function connect(): Gateway {
     search: (query) => {
       note('search');
       const q = query.replace(/^@/, '').toLowerCase();
-      // Two queries stand for a search that fails: no answer, and a wait.
+      // Two search queries that fail: no response, and a flood wait.
       const problem =
         q === 'broken'
           ? new GatewayError('network')
@@ -172,7 +172,7 @@ export function connect(): Gateway {
           }, 2000);
         });
       }
-      // Tests make a chat one that deletes its own messages.
+      // Lets tests mark a chat as auto-deleting.
       const { __temporary: temporary } = window as { __temporary?: boolean };
       return Promise.resolve(temporary ? { ...page(from), temporary } : page(from));
     },
@@ -182,7 +182,7 @@ export function connect(): Gateway {
     logOut: () => {
       note('logOut');
       if (digit === '6') return Promise.reject(new GatewayError('network'));
-      // 7: a slow connection, to see what the page does while logging out.
+      // 7: slow connection, to test the UI while logging out.
       return new Promise((resolve) => setTimeout(resolve, digit === '7' ? 3000 : 0));
     },
     destroy: () => {

@@ -1,8 +1,8 @@
 import { Component, type ReactNode } from 'react';
 
 /**
- * Shows `fallback` where what it wraps could not be loaded or drawn, in place of a blank
- * page. Nothing is logged (main.tsx): an error could quote the chat.
+ * Shows `fallback` if its children fail to load or render, instead of a blank page. Nothing is
+ * logged (see main.tsx), since errors could quote the chat.
  */
 export class Safe extends Component<
   { fallback: ReactNode; children: ReactNode },

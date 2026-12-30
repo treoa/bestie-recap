@@ -1,6 +1,6 @@
-// Reads one chat from the file Telegram Desktop writes with "Export chat history" in its
-// machine-readable JSON format, so that a recap needs no login. Field names are as written
-// by Telegram/SourceFiles/export/output/export_output_json.cpp in telegramdesktop/tdesktop.
+// Reads a chat from a Telegram Desktop export (machine-readable JSON), so no login is needed. Field
+// names follow Telegram/SourceFiles/export/output/export_output_json.cpp in
+// telegramdesktop/tdesktop.
 
 import {
   createRecap,
@@ -22,11 +22,11 @@ export class ImportError extends Error {
   }
 }
 
-/** Above this, parsing would freeze a phone or run it out of memory. */
+/** Parsing anything bigger would freeze or crash a phone. */
 export const MAX_BYTES = 200 * 1024 * 1024;
 
 export interface Imported {
-  /** Null when the file does not give the name. */
+  /** Null if the file has no name. */
   me: string | null;
   friend: string | null;
   stats: RecapStats;
@@ -37,7 +37,7 @@ type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : null;
 
-/** A string, or a list of plain strings and formatted runs. */
+/** A string, or an array of strings and formatted parts. */
 function textOf(text: unknown): string {
   if (typeof text === 'string') return text;
   if (!Array.isArray(text)) return '';
@@ -59,7 +59,7 @@ const MEDIA: Partial<Record<string, MessageKind>> = {
   audio_file: 'file',
 };
 
-// The same kinds the live reading gives, so that a recap does not depend on the road taken.
+// Uses the same message kinds as the live reader, so both give the same recap.
 function kindOf(raw: Fields): MessageKind {
   const media = typeof raw['media_type'] === 'string' ? MEDIA[raw['media_type']] : undefined;
   if (media) return media;
@@ -69,7 +69,7 @@ function kindOf(raw: Fields): MessageKind {
   return other.some((key) => key in raw) ? 'other' : 'text';
 }
 
-/** Null for what core does not count: service entries other than calls, and broken ones. */
+/** Null for entries core doesn't count: service messages other than calls, and malformed ones. */
 export function toMessage(value: unknown, friendId: string): Message | null {
   const raw = fields(value);
   if (!raw) return null;
@@ -90,7 +90,7 @@ export function toMessage(value: unknown, friendId: string): Message | null {
   };
   const seconds = raw['duration_seconds'];
   if (typeof seconds === 'number') message.durationSeconds = seconds;
-  // A forwarded message counts, but its words are somebody else's.
+  // Forwarded messages count, but their text was written by someone else.
   const forwarded = 'forwarded_from' in raw || 'forwarded_from_id' in raw;
   const text = service || forwarded ? '' : textOf(raw['text']);
   if (text) message.text = text;
@@ -100,7 +100,7 @@ export function toMessage(value: unknown, friendId: string): Message | null {
 const firstName = (name: unknown): string | null =>
   typeof name === 'string' ? (name.trim().split(/\s+/)[0] ?? '') || null : null;
 
-/** Counts the chat. The text goes into the counts and is let go with the parsed file. */
+/** Counts the chat. The text is only used for counting and dropped with the parsed file. */
 export function readExport(json: string, options: RecapOptions): Imported {
   let parsed: unknown;
   try {

@@ -1,43 +1,40 @@
-/**
- * A printed magazine: paper, black, one orange, grain over everything.
- * Contrast is checked in apps/web/test.
- */
+/** Magazine style: paper, black, one orange, and grain. Contrast is checked in apps/web/test. */
 export const PAPER = '#f5f5f5';
 export const ORANGE = '#f05c0f';
 export const BLACK = '#141210';
 export const WHITE = '#f6f5f3';
-/** Small print on the paper around the poster. */
+/** Small text on the paper around the poster. */
 export const GREY = '#4a453f';
 
 export interface Theme {
   name: 'paper' | 'orange' | 'black';
-  /** The poster's ground. */
+  /** Poster background. */
   field: string;
-  /** The frame around the poster. */
+  /** Frame around the poster. */
   edge: string;
-  /** The page title, and its first letter. Set large only. */
+  /** Page title and its first letter. Large sizes only. */
   title: string;
   first: string;
   ink: string;
   /** Secondary text. */
   soft: string;
-  /** Highlights. Where it has less than 4.5:1 it is for LARGE_TEXT and up only. */
+  /** Highlight colour. Where contrast is below 4.5:1, only use it at LARGE_TEXT or bigger. */
   accent: string;
-  /** Chart colours, the same person in both on every card of one theme. */
+  /** Chart colours. Each person keeps the same one across a theme. */
   me: string;
   friend: string;
-  /** Large labels set inside a filled series shape. */
+  /** Labels inside a filled bar. */
   onMe: string;
   onFriend: string;
-  /** Bars that are not the highlight. */
+  /** Non-highlighted bars. */
   muted: string;
   /** Hairlines. */
   line: string;
 }
 
 /**
- * In card units. A 1080-wide card is about 360 CSS px wide on a phone, so this is the
- * 14 pt bold at which WCAG starts to accept 3:1.
+ * In card units. A 1080-wide card is about 360 CSS px on a phone, so this is roughly 14pt bold,
+ * where WCAG allows 3:1 contrast.
  */
 export const LARGE_TEXT = 56;
 
@@ -62,7 +59,7 @@ export const themes = {
     name: 'orange',
     field: ORANGE,
     edge: BLACK,
-    // Pure white, a shade apart from the paper white used on black: it has only 3:1 here.
+    // Pure white, since the off-white used on black only reaches 3:1 here.
     title: '#ffffff',
     first: BLACK,
     ink: BLACK,

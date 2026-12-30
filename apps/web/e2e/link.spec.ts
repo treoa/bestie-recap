@@ -1,5 +1,5 @@
-// A recap on a second device. The server is the real Worker code on SQLite, answering in
-// this test process; each browser context stands for a device of its own.
+// Opening a recap on a second device. The server is the real Worker code on SQLite, running in the
+// test process; each browser context is a separate device.
 
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import { FAKE_ORIGIN } from '../playwright.config.ts';
@@ -11,10 +11,10 @@ import { card, next, settled, test } from './helpers.ts';
 test.use({ baseURL: FAKE_ORIGIN });
 
 let server = setUp();
-/** Every request for a copy, from any device. */
+/** All requests for copies, from any device. */
 let asked: string[] = [];
 
-/** The test build has no server, so the Worker answers here, as if the site had asked. */
+/** The test build has no server, so route requests to the Worker here. */
 async function serve(context: BrowserContext) {
   await context.route('**/api/recap**', async (route) => {
     const request = route.request();
@@ -44,7 +44,7 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const linkField = (page: Page) => page.getByLabel('Link to this recap');
 
-/** No sideways scroll, and the button that opens a saved recap keeps most of the line. */
+/** No horizontal scroll, and the open button keeps most of the row. */
 async function listFits(page: Page) {
   const spill = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -62,7 +62,7 @@ async function walkStory(page: Page) {
   }
 }
 
-/** Logs in, counts one chat and watches it to the last screen. */
+/** Log in, count one chat and watch to the last screen. */
 async function count(page: Page) {
   await page.goto('/');
   await button(page, 'Make my recap').click();
@@ -83,14 +83,14 @@ async function makeLink(page: Page): Promise<string> {
   return linkField(page).inputValue();
 }
 
-/** Opens a link and takes the offer to save it. */
+/** Open a link and save it. */
 async function openAndSave(page: Page, link: string) {
   await page.goto(link);
   await button(page, 'Save and watch').click();
   await expect(card(page)).toBeVisible();
 }
 
-/** A second device: its own storage, the same server. */
+/** A second device with its own storage but the same server. */
 async function otherDevice(page: Page) {
   const browser = page.context().browser();
   if (!browser) throw new Error('no browser');
@@ -120,7 +120,7 @@ test('nothing goes online until asked, then the link opens the recap elsewhere',
   await button(page, 'Make the link').click();
   await expect(linkField(page)).toHaveValue(/#r=/);
   const link = await linkField(page).inputValue();
-  // The folder the site is served from, which is not always the root.
+  // The site's folder, which isn't always the root.
   const home = new URL('.', page.url()).href;
   expect(link.startsWith(`${home}#r=`)).toBe(true);
   expect(server.copies()).toHaveLength(1);
@@ -130,11 +130,11 @@ test('nothing goes online until asked, then the link opens the recap elsewhere',
   const phone = await otherDevice(page);
   await phone.goto(link);
   await expect(phone.getByText(/Aida & Dana: [\d,]+ messages\./)).toBeVisible();
-  // Nothing is written until the tap.
+  // Nothing is written before the tap.
   expect(await entries(phone)).toEqual([]);
   await button(phone, 'Save and watch').click();
   await expect(card(phone)).toBeVisible();
-  // The key is gone from the address bar, and was in no request.
+  // The key is removed from the address bar and never sent in a request.
   expect(phone.url()).toBe(home);
   expect(asked.join(' ')).not.toContain(link.split('.').at(-1) ?? link);
   await walkStory(phone);
@@ -148,7 +148,7 @@ test('nothing goes online until asked, then the link opens the recap elsewhere',
   await expect(button(phone, 'Try demo')).toBeVisible();
 });
 
-/** How many chats this device keeps the messages of. */
+/** Number of chats whose messages are stored on this device. */
 const chatsKept = (page: Page) =>
   page.evaluate(async () => {
     const names = (await indexedDB.databases()).map(({ name }) => name);
@@ -169,7 +169,7 @@ const chatsKept = (page: Page) =>
     return found;
   });
 
-/** How many of the saved recaps have the figure a later build might have added. */
+/** Number of saved recaps that have a figure a later build might add. */
 const withQuestions = (page: Page) =>
   page.evaluate(
     () =>
@@ -195,13 +195,13 @@ test('the messages go with the link, and the other device counts from them with 
   const laptop = await otherDevice(page);
   await laptop.goto(link);
   await expect(laptop.getByText('Its messages come with it', { exact: false })).toBeVisible();
-  // Nothing is written until the tap.
+  // Nothing is written before the tap.
   expect(await chatsKept(laptop)).toBe(0);
   await button(laptop, 'Save and watch').click();
   await expect(card(laptop)).toBeVisible();
   await expect.poll(() => chatsKept(laptop)).toBe(1);
 
-  // A later build adds a figure: this device fills it in by itself, from what it now has.
+  // A later build adds a figure, and this device fills it in from the stored messages.
   await laptop.evaluate(() => {
     const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
       recaps: { stats: Record<string, unknown> }[];
@@ -257,7 +257,7 @@ test('a recap saved without its messages takes them from a later link', async ({
   await button(page, 'My recaps (1)').click();
   const link = await makeLink(page);
   await laptop.goto('/');
-  // The same recap as before, now with something to keep: asked about, not only shown.
+  // Same recap, but now with messages to keep, so ask again.
   await openAndSave(laptop, link);
   await expect.poll(() => chatsKept(laptop)).toBe(1);
 });
@@ -271,12 +271,12 @@ test('the device that opened a link is warned before passing it on', async ({ pa
   await walkStory(laptop);
   await button(laptop, 'Open on another device').click();
   await expect(laptop.getByText('it opens your whole chat', { exact: false })).toBeVisible();
-  // This device keeps no record of the copy, so nothing here promises to delete it.
+  // This device has no record of the copy, so the UI must not promise to delete it.
   await expect(laptop.getByText('Deleting the recap', { exact: false })).toHaveCount(0);
   expect(await chatsKept(laptop)).toBe(0);
 });
 
-/** Whether the one chat kept here arrived by a link. */
+/** Whether the single stored chat came from a link. */
 const brought = (page: Page) =>
   page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve) => {
@@ -295,7 +295,7 @@ const brought = (page: Page) =>
     return rows.map((row) => row.brought === true);
   });
 
-/** Puts one message of that time in place of what is kept, as if it had been read here. */
+/** Replaces the stored messages with one message at this time, as if read here. */
 async function readUpTo(page: Page, timestamp: number) {
   const packed = await pack([{ id: 1, timestamp, sender: 'me', kind: 'text', text: 'salem' }]);
   await page.evaluate(
@@ -327,7 +327,7 @@ test('messages from a link replace older ones kept here, and never later ones', 
   await count(page);
   const link = await makeLink(page);
   expect(await brought(page)).toEqual([false]);
-  // With the recap gone from the list, the link asks before it is saved again.
+  // With the recap removed from the list, the link asks before saving again.
   const saveFromLink = async () => {
     await page.evaluate(() => {
       localStorage.removeItem('bestie-recap');
@@ -335,7 +335,7 @@ test('messages from a link replace older ones kept here, and never later ones', 
     await page.goto('/');
     await openAndSave(page, link);
     await walkStory(page);
-    // Looks up the messages after whatever saving did with them.
+    // Reads the messages after saving has finished with them.
     await button(page, 'Open on another device').click();
     await expect(linkField(page)).toBeVisible();
   };
@@ -348,7 +348,7 @@ test('messages from a link replace older ones kept here, and never later ones', 
   await saveFromLink();
   expect(await brought(page)).toEqual([false]);
 
-  // A device that only ever had the link keeps them, marked as brought.
+  // A device that only had the link stores them marked as brought.
   const laptop = await otherDevice(page);
   await openAndSave(laptop, link);
   await expect.poll(() => brought(laptop)).toEqual([true]);
@@ -367,7 +367,7 @@ test('a link made without the messages carries the recap only', async ({ page })
   const laptop = await otherDevice(page);
   await openAndSave(laptop, await linkField(page).inputValue());
   expect(await chatsKept(laptop)).toBe(0);
-  // Nor is this device told that the link opens the chat.
+  // This device isn't told the link opens the chat either.
   await walkStory(laptop);
   await button(laptop, 'Open on another device').click();
   await expect(linkField(laptop)).toBeVisible();
@@ -385,7 +385,7 @@ test('shows the same link again rather than making a second copy', async ({ page
 });
 
 test.describe('a link that leads nowhere', () => {
-  // The browser itself logs a refused request.
+  // The browser logs refused requests itself.
   test.use({ allowNoise: true });
 
   test('once its copy is deleted', async ({ page }) => {
@@ -443,7 +443,7 @@ test('a recap watched without saving leaves nothing on the device', async ({ pag
   await expect(button(phone, 'My recaps')).toHaveCount(0);
   expect(await entries(phone)).toEqual([]);
 
-  // The same link again, not a second copy, and it can be deleted from here too.
+  // The same link, not a second copy, and it can be deleted from here.
   await button(phone, 'Open on another device').click();
   await expect(linkField(phone)).toHaveValue(link);
   expect(server.copies()).toHaveLength(1);
@@ -458,7 +458,7 @@ test('its own link, opened where it was made, changes nothing', async ({ page })
   const before = await entries(page);
   await page.goto('/');
   await page.goto(link);
-  // Already here, messages and all, so there is nothing to ask.
+  // Already saved with its messages, so it opens directly.
   await expect(card(page)).toBeVisible();
   expect(await entries(page)).toEqual(before);
   await walkStory(page);
@@ -479,7 +479,7 @@ test('after a log out its own link asks before putting the messages back', async
   expect(await entries(page)).toEqual(before);
   expect(await chatsKept(page)).toBe(0);
   await walkStory(page);
-  // The recap is still saved here, whatever was tapped.
+  // The recap stays saved whichever button was tapped.
   await expect(page.getByText('It is not saved', { exact: false })).toHaveCount(0);
   await button(page, 'Open on another device').click();
   await expect(linkField(page)).toHaveValue(link);
@@ -491,7 +491,7 @@ test('says what saving a link would replace', async ({ page }) => {
   const link = await makeLink(page);
   const phone = await otherDevice(page);
   await openAndSave(phone, link);
-  // The same chat, counted differently: as after a later count on this device.
+  // Same chat with different numbers, as after a later recount.
   await phone.evaluate(() => {
     const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
       recaps: { stats: { total: number } }[];
@@ -516,7 +516,7 @@ test('deleting a saved recap deletes its online copy too', async ({ page }) => {
   await button(page, 'My recaps (1)').click();
   await expect(page.getByText('also deletes its online copy', { exact: false })).toBeVisible();
   await listFits(page);
-  // The log out left no key, so there is no link to show: only the right to delete.
+  // Logout removed the key, so there's no link to show, only delete.
   await button(page, 'Open on another device').click();
   await expect(button(page, 'Make the link')).toBeVisible();
   await expect(linkField(page)).toHaveCount(0);
@@ -531,7 +531,7 @@ test.describe('a server that refuses', () => {
 
   test('keeps a recap whose online copy could not be deleted', async ({ page }) => {
     await count(page);
-    // Without the messages: a link that opens the chat is forgotten at log out.
+    // Without messages: a link with messages would lose its key at logout.
     await button(page, 'Open on another device').click();
     await page.getByLabel('Include the messages').uncheck();
     await button(page, 'Make the link').click();
@@ -543,7 +543,7 @@ test.describe('a server that refuses', () => {
     await expect(page.getByRole('alert')).toContainText('the recap was kept');
     expect(await entries(page)).toHaveLength(1);
 
-    // Asked a second time, it goes from this device whatever the server says.
+    // On a second attempt it's removed from this device even if the server fails.
     await button(page, /^Delete Aida/).click();
     await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
     expect(await entries(page)).toEqual([]);

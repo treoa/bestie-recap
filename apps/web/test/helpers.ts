@@ -19,25 +19,25 @@ export const sampleStats = computeRecap(sample.messages, {
 export const allCards: CardId[] = availableCards(sampleStats);
 export const allPages: StoryPage[] = storyPages(sampleStats);
 
-/** Whether the picture draws exactly this string, as outlines or as SVG text. */
+/** Whether the card draws exactly this string, as outlines or SVG text. */
 export const shows = (svg: string, value: string) =>
   svg.includes(`data-text="${value}"`) || svg.includes(`>${value}</text>`);
 
-/** A top word said `count` times, all of it by the user and in March. */
+/** A top word used `count` times, all by the user, in March. */
 export function said(word: string, count: number): NonNullable<RecapStats['topWord']> {
   const byMonth = expected.byMonth.map((_, month) => (month === 2 ? count : 0));
   return { word, count, bySender: { me: count, friend: 0 }, byMonth };
 }
 
 /**
- * One pixel standing for each picture a card carries, so that a search for a word never
- * matches base64. It is a real image, so the browser tests can still draw these cards.
+ * A one-pixel image in place of each card picture, so word searches never hit base64. It's a real
+ * image, so browser tests can still draw the cards.
  */
 export const STAND_IN =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const INLINED = /data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+/g;
 
-/** The hand-worked stats from core, pushed to sizes that strain the layout. */
+/** core's hand-checked stats, scaled up to stress the layout. */
 export const hugeStats: RecapStats = {
   ...expected,
   total: 8_888_888,
@@ -49,7 +49,7 @@ export const hugeStats: RecapStats = {
   })),
   busiestDay: { date: '2026-09-30', count: 888_888 },
   longestStreak: { days: 365, from: '2026-01-01', to: '2026-12-31' },
-  // Not quite even, so that each of the two has a habit to be known by.
+  // Slightly uneven, so each person gets a habit.
   conversations: { total: 88_888, startedBy: { me: 44_000, friend: 44_888 } },
   replyTime: {
     me: { medianSeconds: 21_540, samples: 99 },
@@ -109,7 +109,7 @@ export function build(
   });
 }
 
-/** Every card's picture and description together: what could ever leave the page. */
+/** All card pictures and alt texts together: everything that could leave the page. */
 export function everything(context: ReturnType<typeof build>, cards = allPages) {
   return cards.map((id) => ({
     id,

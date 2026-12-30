@@ -8,7 +8,7 @@ import { canShareFile, pngFile, shareOrDownload, svgDataUrl, svgToPng } from '..
 import { NameDialog } from './NameDialog.tsx';
 import { useFocusOnMount } from './useFocusOnMount.ts';
 
-/** A horizontal move this long is a swipe; anything under the tap limit is a tap. */
+/** A horizontal move this far is a swipe; less than the tap limit is a tap. */
 const SWIPE_PX = 40;
 const TAP_PX = 10;
 
@@ -49,7 +49,7 @@ export function Story(props: StoryProps) {
   const [ready, setReady] = useState<{ svg: string; file: File } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // Asked once with a stand-in, so the button's label does not flicker between cards.
+  // Computed once with a placeholder so the button label doesn't flicker between cards.
   const [sharing] = useState(() => canShareFile(pngFile(new Blob(['probe']), 'probe.png')));
 
   const id = recap.cards[index];
@@ -71,9 +71,8 @@ export function Story(props: StoryProps) {
   const svg = useMemo(() => (id ? renderCard(id, context) : null), [id, context]);
   const alt = useMemo(() => (id ? describeCard(id, context) : ''), [id, context]);
 
-  // The PNG is made as soon as a card shows, so that sharing can start within the tap.
-  // It is kept with the SVG it came from: after a name or word change the old file no
-  // longer matches and cannot be sent.
+  // Render the PNG as soon as a card appears, so sharing can start within the tap. It's stored with
+  // its SVG: after a name or word change the old file no longer matches and isn't sent.
   useEffect(() => {
     if (!svg || !id) return;
     let stale = false;
@@ -121,8 +120,8 @@ export function Story(props: StoryProps) {
     };
   });
 
-  // Taps and swipes are both read from pointer events, so one gesture cannot also
-  // fire a click and move two cards.
+  // Handle taps and swipes with pointer events only, so one gesture can't also click and skip two
+  // cards.
   const onPointerDown = (event: PointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
     gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -137,7 +136,7 @@ export function Story(props: StoryProps) {
       if (dx < 0) next();
       else previous();
     } else if (Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX) {
-      // As in other story viewers: the left third goes back, the rest goes on.
+      // Left third goes back, the rest goes forward, like other story viewers.
       const box = event.currentTarget.getBoundingClientRect();
       if (event.clientX - box.left < box.width / 3) previous();
       else next();
@@ -205,8 +204,8 @@ export function Story(props: StoryProps) {
 
       <footer className="story-bottom">
         {wordPage && (
-          // A button the size of the others: as a small tick box it was missed, and the
-          // covered words read as a fault.
+          // A full-size button: as a small checkbox people missed it and thought the hidden words
+          // were a bug.
           <button
             type="button"
             className={`button words ${context.showWords ? 'secondary' : 'primary'}`}

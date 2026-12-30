@@ -8,15 +8,15 @@ import {
 import type { Cursor, Gateway, HistoryPage } from './gateway.ts';
 
 export interface Progress {
-  /** Messages from this year read so far. */
+  /** Messages counted so far. */
   read: number;
-  /** Month of the oldest of them, 1 to 12. 12 before anything is read. */
+  /** Month (1-12) of the oldest one read. 12 before anything is read. */
   month: number;
-  /** When Telegram's pause ends, as milliseconds since the epoch. 0 when reading. */
+  /** When a flood wait ends, in ms since the epoch. 0 while reading. */
   pausedUntil: number;
 }
 
-/** Settles with the page, or rejects at once on cancel even while the request hangs. */
+/** Resolves with the page, or rejects immediately on cancel even if the request is stuck. */
 function unlessCancelled(page: Promise<HistoryPage>, signal: AbortSignal): Promise<HistoryPage> {
   return new Promise((resolve, reject) => {
     const cancel = () => {
@@ -30,18 +30,17 @@ function unlessCancelled(page: Promise<HistoryPage>, signal: AbortSignal): Promi
   });
 }
 
-/** What a read leaves to be kept, newest first. */
+/** The messages read, to be stored, newest first. */
 export interface Kept {
   messages: Message[];
-  /** A message here is set to delete itself, so none of the chat may be kept. */
+  /** This chat has auto-delete messages, so none of it may be stored. */
   temporary: boolean;
 }
 
 /**
- * Reads one chat from the newest message back to the start of the period. With `known`, the
- * messages kept from an earlier read, only what is newer than them is asked for. With
- * `keep`, what is counted is also put there, newest first; without it, text goes into the
- * counts and is let go.
+ * Reads a chat from newest to oldest, back to the start of the period. With `known` (messages from
+ * an earlier read), only newer ones are fetched. With `keep`, counted messages are collected
+ * there, newest first; otherwise the text is only counted and dropped.
  */
 export async function readYear(
   gateway: Gateway,
@@ -59,18 +58,19 @@ export async function readYear(
     onProgress({ ...progress, pausedUntil: Date.now() + seconds * 1000 });
   });
 
-  /** Counts one message. True once it is from before the period, which ends the reading. */
+  /** Counts a message. Returns true once it's from before the period, which stops reading. */
   const count = (message: Message): boolean => {
     const result = recap.add(message);
     if (result === 'counted') {
       progress.read++;
       progress.month = clock(message.timestamp).month;
     }
-    // One message from before is enough: it shows whether January opened mid-chat.
+    // One message from before the period is enough to tell whether January started
+    // mid-conversation.
     if (result === 'counted' || result === 'before-period') keep?.messages.push(message);
     return result === 'before-period';
   };
-  // Ids grow as a chat goes on, so from this one down it is what we already have.
+  // Ids increase over time, so from this id down we already have everything.
   const newestKnown = known.reduce((id, message) => Math.max(id, message.id), 0);
 
   let cursor: Cursor | null = null;
@@ -90,7 +90,8 @@ export async function readYear(
     cursor = page.next;
   } while (!older && !joined && cursor);
 
-  // The rest of the year as it was last read: edits and deletions since are not seen.
+  // Use the stored messages for the rest of the year. Edits and deletions since then aren't picked
+  // up.
   if (joined) {
     for (const message of known) count(message);
     onProgress({ ...progress });

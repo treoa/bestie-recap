@@ -1,16 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test as base, type Page } from '@playwright/test';
 
-/** The cover and the twenty cards. */
+/** The cover plus twenty cards. */
 export const CARD_COUNT = 21;
 
-/** Cards carry their prints inline, and a short word can turn up in base64 by chance. */
+/** Cards embed their prints as base64, where a short word could appear by chance. */
 const withoutPictures = (svg: string) =>
   svg.replace(/data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+/g, 'data:inlined');
 
 /**
- * Every test fails on a console message or page error: the app must be silent. Only a
- * test that provokes the browser's own refusals turns this off.
+ * Any console message or page error fails the test. Only tests that trigger browser errors on
+ * purpose turn this off.
  */
 export const test = base.extend<{ allowNoise: boolean; quiet: undefined }>({
   allowNoise: [false, { option: true }],
@@ -39,14 +39,14 @@ export async function position(page: Page): Promise<number> {
   return Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'));
 }
 
-/** The picture has decoded and the PNG behind the share button is ready. */
+/** The image has decoded and the share button's PNG is ready. */
 export async function settled(page: Page) {
   await expect
     .poll(() =>
       card(page).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 1080),
     )
     .toBe(true);
-  // A grainy card takes a moment to encode, longer with many browsers at work at once.
+  // Encoding a grainy card takes a while, more so with parallel browsers.
   await expect(shareButton(page)).toBeEnabled({ timeout: 15_000 });
 }
 
@@ -67,7 +67,7 @@ export async function goTo(page: Page, number: number) {
 export const wordsButton = (page: Page) =>
   page.getByRole('button', { name: /^(Show|Hide) the words$/ });
 
-/** The word card is found by its toggle, not by a position that could move. */
+/** Find the word card by its toggle, not its position. */
 export async function goToTopWord(page: Page) {
   while ((await wordsButton(page).count()) === 0) {
     await next(page);
@@ -91,14 +91,14 @@ export async function saveImage(page: Page) {
   };
 }
 
-/** Forces the download path, whatever the engine would offer to share. */
+/** Force the download path, even if the browser can share. */
 export async function withoutShareSheet(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'canShare', { value: () => false, configurable: true });
   });
 }
 
-/** Notes every attempt to write to storage or cookies, even one undone straight away. */
+/** Records every write to storage or cookies, including ones undone right away. */
 export async function watchStorage(page: Page) {
   await page.addInitScript(() => {
     const writes: string[] = [];
@@ -132,7 +132,7 @@ export const stored = (page: Page) =>
     databases: (await indexedDB.databases()).length,
     caches: (await caches.keys()).length,
     cookie: document.cookie,
-    // Past the folder the site is served from, so that a query or a fragment would show.
+    // Past the site's folder, so a query or fragment would show up.
     url: location.href.replace(new URL('.', location.href).href, '/'),
   }));
 
@@ -146,7 +146,7 @@ export const NOTHING_STORED = {
   url: '/',
 };
 
-/** Records the source of everything painted onto a canvas, which is what gets exported. */
+/** Records every image drawn on a canvas, which is what gets exported. */
 export async function recordExports(page: Page) {
   await page.addInitScript(() => {
     const drawn: string[] = [];
@@ -170,7 +170,7 @@ export async function lastExport(page: Page): Promise<string> {
   return withoutPictures(decodeURIComponent((src ?? '').slice((src ?? '').indexOf(',') + 1)));
 }
 
-/** A chat in the shape Telegram Desktop writes, three weeks of two people. */
+/** A Telegram Desktop export with three weeks of chat between two people. */
 export function exportFile(): Buffer {
   const messages = Array.from({ length: 120 }, (_, i) => ({
     id: i + 1,
@@ -191,7 +191,7 @@ export const upload = (content: Buffer) => ({
   buffer: content,
 });
 
-/** The export is offered on the first login step, before anything is typed. */
+/** Import is offered on the first login step, before anything is typed. */
 export async function openImport(page: Page) {
   await page.getByRole('button', { name: 'Make my recap' }).click();
   await page.getByRole('button', { name: /Use a chat export/ }).click();

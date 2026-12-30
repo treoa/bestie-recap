@@ -1,13 +1,14 @@
-// The Cloudflare Worker that keeps the rounded totals. The site is not here: see README.
+// The Cloudflare Worker API (rounded totals and encrypted copies). The site itself is on
+// GitHub Pages, see README.
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "bestie-recap",
 	"main": "worker/index.ts",
 	"compatibility_date": "2026-12-01",
 	"workers_dev": true,
-	// Or earlier versions would stay reachable at addresses of their own.
+	// Otherwise old versions stay reachable at their own URLs.
 	"preview_urls": false,
-	// Where the site is: only it may send, and other addresses here forward to it.
+	// The site's URL. Only it may call the API; other paths redirect to it.
 	"vars": {
 		"SITE": "https://treo.is-a.dev/bestie-recap/"
 	},
@@ -24,7 +25,7 @@
 			"17 3 * * *"
 		]
 	},
-	// Invocation logs can hold visitors' IP addresses, so there are none.
+	// Disabled: invocation logs can contain visitor IP addresses.
 	"observability": {
 		"enabled": false
 	},

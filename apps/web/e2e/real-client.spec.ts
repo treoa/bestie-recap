@@ -1,13 +1,13 @@
-// The real Telegram library in the real build, with dummy app keys and every socket to
-// Telegram caught by the test. Nothing leaves the machine: it shows how the library behaves
-// under our policy up to the first byte it would send.
+// The real Telegram library in the production build, with dummy API keys and every Telegram socket
+// intercepted. Nothing leaves the machine; it checks behaviour under our CSP up to the first byte
+// sent.
 
 import { expect } from '@playwright/test';
 import { NOTHING_STORED, stored, test, watchStorage } from './helpers.ts';
 
 const ALLOWED = /^wss:\/\/(pluto|venus|aurora|vesta|flora)\.web\.telegram\.org\/apiws$/;
 
-/** A login for no real account, on data centre 4: every byte of its key is 7. */
+/** A fake login on data centre 4, with a key made of 7s. */
 const MADE_UP_KEY =
   'AwUAAAAXAgQADjE0OS4xNTQuMTY3LjkxALsBAAAXAgQCDjE0OS4xNTQuMTY3LjkxALsBAAA5MAAAAAAA' +
   'ADeXebz-AAEABwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH' +
@@ -27,7 +27,7 @@ test('runs under the policy, keeps to Telegram hosts and stores nothing', async 
   context.on('request', (request) => requests.push(request.url()));
   await page.routeWebSocket(/.*/, (socket) => {
     sockets.push(socket.url());
-    // Not connected to any server: what the page sends stops here.
+    // Not connected to any server; what the page sends stops here.
     socket.onMessage((message) => {
       bytes += message.length;
     });
@@ -54,7 +54,7 @@ test('runs under the policy, keeps to Telegram hosts and stores nothing', async 
     .toEqual([]);
   expect(requests.some((url) => url.endsWith('.wasm'))).toBe(true);
 
-  // Cancel does not wait for the request that will never be answered.
+  // Cancel doesn't wait for a request that never gets an answer.
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeVisible({ timeout: 5000 });
 
@@ -88,7 +88,7 @@ test('asks for a QR login token in the real build, under the policy', async ({ p
   await expect.poll(() => bytes).toBeGreaterThan(0);
   expect(sockets.filter((url) => !ALLOWED.test(url))).toEqual([]);
 
-  // The request will never be answered, and Cancel does not wait for it.
+  // This request is never answered; Cancel doesn't wait for it.
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeVisible({ timeout: 5000 });
   expect(
@@ -126,7 +126,7 @@ test('takes up a kept login in the real build, without a code or a database', as
   await page.getByRole('button', { name: 'Make my recap' }).click();
   await expect(page.getByText('Logged in as Aida. No code needed.')).toBeVisible();
   await expect.poll(() => bytes).toBeGreaterThan(0);
-  // The data centre named in the key, not the library's default.
+  // The data centre stored with the key, not the library default.
   expect(sockets[0]).toBe('wss://vesta.web.telegram.org/apiws');
   expect(sockets.filter((url) => !ALLOWED.test(url))).toEqual([]);
   await expect(page.getByLabel('Phone number')).toHaveCount(0);
@@ -135,7 +135,8 @@ test('takes up a kept login in the real build, without a code or a database', as
   await page.getByRole('button', { name: 'Back to start' }).click();
   await expect(page.getByText('This browser is logged in as Aida.')).toBeVisible();
 
-  // Off the device at once. Telegram never answers here, and the page says it could not.
+  // Removed from the device immediately. Telegram never answers here, so the page reports it
+  // couldn't log out.
   await page.getByRole('button', { name: 'Log out' }).click();
   expect(await page.evaluate(() => localStorage.getItem('bestie-recap-login'))).toBeNull();
   await expect(page.getByText('We could not log out.', { exact: false })).toBeVisible({

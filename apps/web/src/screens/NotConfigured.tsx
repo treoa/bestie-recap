@@ -2,7 +2,7 @@ import type { Dictionary } from '../i18n/dictionary.ts';
 import { heroImage } from './art.ts';
 import { useFocusOnMount } from './useFocusOnMount.ts';
 
-/** A build without app keys says so plainly: no fields, no spinner. */
+/** Builds without API keys just say so, with no form or spinner. */
 export function NotConfigured({
   t,
   onDemo,

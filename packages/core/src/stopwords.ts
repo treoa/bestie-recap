@@ -1,5 +1,5 @@
-// Function words and chat filler. Entries shorter than three letters are left out
-// because such words are dropped before the lists are consulted.
+// Common words and chat filler. Words under three letters are already filtered out, so they aren't
+// listed.
 
 const list = (words: string): string[] => words.trim().split(/\s+/u);
 
@@ -38,7 +38,7 @@ export const RUSSIAN = list(`
   ага вроде давай короче нее неа окей типа угу щас
 `);
 
-// ана (that one over there) is left out because it also means mother.
+// ана ("that one over there") is left out because it also means "mother".
 export const KAZAKH = list(`
   мен сен сіз біз олар сендер сіздер бұл сол осы анау мынау мына кім қай қандай қалай
   қайда қашан неге неше қанша және бен пен ғой қой ғана қана тек бірақ алайда өйткені
@@ -62,8 +62,8 @@ const PLAIN_LETTERS: Record<string, string> = {
   і: 'и',
 };
 
-// Kazakh is often typed on a Russian keyboard, without its own letters. The plain form
-// of әлі is skipped because it is also the name Али.
+// Kazakh is often typed on a Russian keyboard without the Kazakh letters. The plain form of әлі is
+// skipped because it's also the name Али.
 export const KAZAKH_PLAIN = KAZAKH.map((word) =>
   word.replace(/[әғқңөұүһі]/gu, (letter) => PLAIN_LETTERS[letter] ?? letter),
 ).filter((word) => word !== 'али');

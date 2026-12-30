@@ -28,13 +28,13 @@ const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 const NIGHT_ENDS_AT_HOUR = 5;
 const TOP_EMOJIS = 5;
 const TOP_WORDS = 5;
-/** Said this often by one and never by the other, a word is that person's own. */
+/** A word one person said this often, and the other never, counts as their own. */
 const OWN_WORD = 5;
 const HOUR_MS = 60 * 60 * 1000;
 const LAUGHS = new Set(['😂', '🤣']);
 const DAY_MS = 86_400_000;
 
-/** All that is kept of a counted message. Its text never goes in here. */
+/** What we keep for each message. The text is never stored here. */
 interface Entry {
   timestamp: number;
   id: number;
@@ -50,7 +50,7 @@ interface NightEntry extends FirstEntry {
   secondOfNight: number;
 }
 
-// Timestamps have one-second resolution, so ties are common and the id has to settle them.
+// Timestamps are in whole seconds, so ties are common. Use the id to break them.
 const byTimeThenId = (a: Entry, b: Entry): number => a.timestamp - b.timestamp || a.id - b.id;
 
 const perPerson = <T>(make: () => T): PerPerson<T> => ({ me: make(), friend: make() });
@@ -64,7 +64,7 @@ function bumpIndex(counts: number[], index: number): void {
   counts[index] = (counts[index] ?? 0) + 1;
 }
 
-/** Highest count first, then plain string order, so insertion order never decides. */
+/** Sorts by count, then alphabetically, so the order doesn't depend on insertion. */
 function ranked(counts: Map<string, number>): [string, number][] {
   return Array.from(counts).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : 1));
 }
@@ -84,7 +84,7 @@ function replyTime(samples: number[]): ReplyTime | null {
   return { medianSeconds: (lower + upper) / 2, samples: samples.length };
 }
 
-/** Two slots a month for each word, mine then the friend's. */
+/** Per word: two counters per month, mine then the friend's. */
 type Uses = Map<string, number[]>;
 
 const slot = (month: number, sender: Sender) => (month - 1) * 2 + (sender === 'me' ? 0 : 1);
@@ -100,9 +100,9 @@ const saidBy = (slots: number[], sender: Sender) =>
 const said = (slots: number[] | undefined) => slots?.reduce((sum, n) => sum + n, 0) ?? 0;
 
 /**
- * The word a stretched spelling was drawn out from. Which letters were doubled to begin
- * with is read from the chat's own plain spellings: "gooood" goes to "good" where that was
- * said more than "god". With neither said, one letter is kept.
+ * Guesses which word a stretched spelling came from, based on the normal spellings used in this
+ * chat: "gooood" becomes "good" if "good" was used more than "god". If neither was used, one
+ * letter is kept.
  */
 function baseOf(spelling: string, plain: Uses): string {
   const one = collapse(spelling, 1);
@@ -110,7 +110,7 @@ function baseOf(spelling: string, plain: Uses): string {
   return said(plain.get(two)) > said(plain.get(one)) ? two : one;
 }
 
-/** Puts each stretched spelling with the word it was drawn out from. */
+/** Merges each stretched spelling into its base word. */
 function unstretch(plain: Uses, stretched: Uses): Uses {
   const all: Uses = new Map(Array.from(plain, ([word, slots]) => [word, [...slots]]));
   for (const [spelling, slots] of stretched) {
@@ -124,8 +124,8 @@ function unstretch(plain: Uses, stretched: Uses): Uses {
 }
 
 function stretches(plain: Uses, stretched: Uses, sender: Sender): RecapStats['stretches']['me'] {
-  // How often the word behind a spelling came up, however it was spelled. A spelling is
-  // only named if that word is a habit, not something said the once.
+  // Total uses of a word across all spellings. We only report a stretched spelling if the word
+  // itself is common.
   const family = new Map(Array.from(plain, ([word, slots]) => [word, said(slots)]));
   for (const [spelling, slots] of stretched) bump(family, baseOf(spelling, plain), said(slots));
 
@@ -133,7 +133,7 @@ function stretches(plain: Uses, stretched: Uses, sender: Sender): RecapStats['st
   let longest: string | null = null;
   for (const [spelling, slots] of stretched) {
     const times = saidBy(slots, sender);
-    // "мммм" is one letter however long it goes on: nothing to show as a word.
+    // Skip things like "мммм", which are just one letter repeated.
     if (times === 0 || (collapse(spelling, 1).match(/\p{L}/gu)?.length ?? 0) < 2) continue;
     count += times;
     if ((family.get(baseOf(spelling, plain)) ?? 0) < MIN.listedUses) continue;
@@ -169,7 +169,7 @@ function wordStats(plain: Uses, stretched: Uses, laughs: PerPerson<Map<string, n
     const found = ranked(mine).find(([word, n]) => n >= OWN_WORD && !theirs.has(word));
     return found ? listed(found) : null;
   };
-  // A word typed once or twice is not listed: in a small chat it would be the message.
+  // Don't list words used only once or twice. In a small chat they could give a message away.
   const often = ([, n]: [string, number]) => n >= MIN.listedUses;
   const laugh = (counted: Map<string, number>) => {
     const [first] = ranked(counted);
@@ -204,7 +204,7 @@ function wordStats(plain: Uses, stretched: Uses, laughs: PerPerson<Map<string, n
   };
 }
 
-/** `dates` must be in ascending order, which also makes ties go to the earliest. */
+/** `dates` must be sorted ascending. Ties then go to the earliest date. */
 function busiestAndStreak(
   dates: string[],
   counts: Map<string, number>,
@@ -219,7 +219,7 @@ function busiestAndStreak(
     const count = counts.get(date) ?? 0;
     if (busiestDay === null || count > busiestDay.count) busiestDay = { date, count };
 
-    // Calendar day numbers, not elapsed time: a DST day is not 24 hours long.
+    // Count calendar days, not hours, because DST days aren't 24 hours long.
     const day = Date.parse(date) / DAY_MS;
     if (day === previousDay + 1) {
       runLength++;
@@ -334,7 +334,7 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     const startedBy = perPerson(() => 0);
     const samples = perPerson((): number[] => []);
     let previousTimestamp = contextTimestamp;
-    // The context message has no sender here: it never takes part in a reply.
+    // The context message has no sender here, so it never counts towards reply times.
     let previousSender: Sender | null = null;
     const inARow = perPerson(() => 0);
     let row = 0;
@@ -342,7 +342,7 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     let broke: Entry | null = null;
     for (const entry of entries) {
       const { timestamp, sender } = entry;
-      // Silence is counted between two messages of the period, not from the year before.
+      // Only measure silences between two messages inside the period.
       if (previousSender !== null && previousTimestamp !== null) {
         const gap = timestamp - previousTimestamp;
         if (gap > longestGap) {
@@ -367,7 +367,7 @@ export function createRecap(options: RecapOptions): RecapAccumulator {
     for (const [key, count] of emojis.friend) bump(overall, key, count);
     const dates = Array.from(byDate.keys()).sort();
 
-    // Everything is copied so that a later add() cannot change a result already handed out.
+    // Copy everything so later add() calls can't change a result we've already returned.
     return {
       period: { from, to },
       timeZone,

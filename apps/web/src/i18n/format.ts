@@ -1,6 +1,6 @@
 import type { Dictionary } from './dictionary.ts';
 
-/** 2026-01-05 is a Monday, which matches the Monday-first order of byWeekday. */
+/** 2026-01-05 is a Monday, matching byWeekday's Monday-first order. */
 const A_MONDAY = Date.UTC(2026, 0, 5);
 const DAY_MS = 86_400_000;
 
@@ -8,8 +8,8 @@ export function formatters(t: Dictionary) {
   const { locale } = t;
   const integer = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 });
-  // A YYYY-MM-DD value is already local to the recap: reading and printing it as UTC
-  // keeps the reader's own time zone from shifting it by a day.
+  // YYYY-MM-DD is already in the recap's time zone, so parse and format it as UTC to avoid the
+  // viewer's zone shifting the day.
   const inUtc = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
   const calendar = (date: string) => new Date(`${date}T00:00:00Z`);

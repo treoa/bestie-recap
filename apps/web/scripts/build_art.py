@@ -1,7 +1,7 @@
-"""Inks the public-domain prints and the paper grain into a module for the cards.
+"""Converts the public-domain prints and the paper grain into a module used by the cards.
 
-A card is one SVG string that has to carry its own pictures: nothing may be fetched,
-and the demo works offline. So they are inlined as data URIs.
+Each card is a single SVG string with no external requests (the demo works offline), so
+the images are inlined as data URIs.
 
 Regenerate from the repository root (needs numpy and Pillow):
     python -I apps/web/scripts/build_art.py
@@ -119,10 +119,10 @@ def inked(name, box, size, warm, density=DENSITY, gamma=1.0, contrast=1.3, scree
 
 
 def grain(size=300, strength=19.0):
-    """A tile of dark and light specks, as on uncoated paper.
+    """A tile of dark and light specks, like uncoated paper.
 
-    Drawn over twice as many card units as it has pixels: single-unit specks average
-    away when a phone scales the card down.
+    It covers twice as many card units as it has pixels, because one-unit specks disappear
+    when a phone scales the card down.
     """
     rng = np.random.default_rng(2026)
     fine = rng.standard_normal((size, size))

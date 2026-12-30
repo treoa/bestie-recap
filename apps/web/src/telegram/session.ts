@@ -1,13 +1,13 @@
-// One login, from the first code, or from the key kept on the device, to whatever ends it.
-// Leaving lets go of a login that is kept. One that is not kept, or that you log out of,
-// ends signed out, or with us saying that we could not.
+// One login session, from the first code (or the saved key) until it ends. Leaving the page keeps a
+// saved login. An unsaved login, or one the user logs out of, is signed out, or we tell the user we
+// couldn't.
 
 import { GatewayError, type Gateway, type ScanEvents, type SentCode } from './gateway.ts';
 import { forgetLogin, keepLogin, keptLogin } from './kept-login.ts';
 
 export type Farewell = 'logged-out' | 'logout-failed' | 'not-signed-in';
 
-/** Whether the failure is Telegram's own answer, not a lost connection or our own fault. */
+/** True if Telegram answered with an error, as opposed to a network failure or our own bug. */
 const answered = (error: unknown) =>
   error instanceof GatewayError &&
   error.failure !== 'network' &&
@@ -18,23 +18,22 @@ export class Session {
   readonly #connectToEnd: () => Promise<Gateway>;
   #gateway: Promise<Gateway> | null = null;
   /**
-   * How far a login may have got. 'pending': Telegram answered that we are not in, such as
-   * a wrong code or a password still owed. 'maybe': a request that could sign in got no
-   * answer, so Telegram may or may not have accepted it.
+   * How far sign-in may have got. 'pending': Telegram said we're not in (wrong code, password
+   * needed). 'maybe': a sign-in request got no answer, so it may have succeeded.
    */
   #state: 'no' | 'pending' | 'maybe' | 'yes' = 'no';
-  /** The sign-in step under way. end() waits for it, or it could sign in after we left. */
+  /** The sign-in step in progress. end() waits for it, or it could sign in after we left. */
   #step: Promise<unknown> = Promise.resolve();
   #farewell: Promise<Farewell> | null = null;
-  /** This login's key, once it has been on the device. */
+  /** This login's key, once it has been saved. */
   #held: string | null = null;
   #closed = false;
-  /** The wait for a scan. Leaving stops it: nobody may ever scan. */
+  /** Waiting for a QR scan. Leaving cancels it, since nobody may ever scan. */
   #scan: AbortController | null = null;
-  /** Whether a QR code has been up, so that a phone may have said yes without our hearing. */
+  /** A QR code has been shown, so a phone may have accepted without us knowing. */
   #shown = false;
 
-  /** `connectToEnd` is for a log out, which must not wait for its turn. */
+  /** `connectToEnd` is used for logout, which shouldn't wait in the queue. */
   constructor(connect: () => Promise<Gateway>, connectToEnd = connect) {
     this.#connect = connect;
     this.#connectToEnd = connectToEnd;
@@ -45,37 +44,37 @@ export class Session {
   }
 
   /**
-   * Whether the login is on the device now, so that leaving need not end it. It may have
-   * been cleared, or logged out from another tab, since it was written.
+   * Whether the login is currently saved, so leaving doesn't need to end it. It may have been
+   * cleared or logged out from another tab.
    */
   get kept(): boolean {
     return this.#held !== null && keptLogin()?.key === this.#held;
   }
 
-  /** Whether ending this session ends the login with this key. */
+  /** Whether ending this session would end the login with this key. */
   holds(key: string): boolean {
     return this.#held === key;
   }
 
-  /** Marks the kept login as used now, so that the week runs from the last use. */
+  /** Update the last-used time; the one-week expiry counts from it. */
   used(): void {
     const kept = keptLogin();
     if (kept && kept.key === this.#held) keepLogin(kept.key, kept.name);
   }
 
-  /** Whether there is a login to end at Telegram, finished or not. */
+  /** Whether there's anything to log out of at Telegram. */
   get open(): boolean {
     return this.#state !== 'no' || this.#held !== null;
   }
 
-  /** Whether closing the page now could leave behind a session that nothing can reach. */
+  /** Whether closing the page now could leave an orphaned session. */
   get unsettled(): boolean {
     return !this.kept && (this.#state === 'maybe' || this.#state === 'yes');
   }
 
   gateway(): Promise<Gateway> {
     if (this.#farewell || this.#closed) return Promise.reject(new GatewayError('session-lost'));
-    // A failed load is forgotten, so the next tap tries again.
+    // Don't cache a failed load, so the next tap retries.
     this.#gateway ??= this.#connect().catch((error: unknown) => {
       this.#gateway = null;
       throw error;
@@ -83,15 +82,15 @@ export class Session {
     return this.#gateway;
   }
 
-  /** Takes up the login kept on this device. Nothing is sent to Telegram. */
+  /** Loads the saved login. Sends nothing to Telegram. */
   async takeUp(key: string): Promise<void> {
-    // Held from the first moment: leaving while it loads must not end it.
+    // Mark it held immediately, so leaving during the load doesn't end it.
     this.#held = key;
     const taking = this.gateway().then(async (gateway) => {
       try {
         await gateway.importLogin(key);
       } catch (error) {
-        // Not a login at all, so there is nothing to end later.
+        // Not a valid login, so there's nothing to end later.
         if (error instanceof GatewayError && error.failure === 'session-lost') {
           forgetLogin(key);
           this.#held = null;
@@ -104,31 +103,31 @@ export class Session {
     await taking;
   }
 
-  /** The kept login, checked with Telegram and marked as used. */
+  /** Checks the saved login with Telegram and marks it used. */
   async resume(key: string): Promise<void> {
     await this.takeUp(key);
     const gateway = await this.gateway();
     await gateway.checkLogin();
-    // Not if it has been logged out meanwhile, here or in another tab.
+    // Unless it was logged out in the meantime, here or in another tab.
     if (keptLogin()?.key === key) keepLogin(key, gateway.myName());
   }
 
-  /** Writes a new login to the device, unless we are already on the way out. */
+  /** Saves a new login, unless we're already shutting down. */
   async #keep(gateway: Gateway): Promise<void> {
     try {
       const key = await gateway.exportLogin();
       if (this.#farewell || this.#closed) return;
       if (keepLogin(key, gateway.myName())) this.#held = key;
     } catch {
-      // Then it lasts as long as the page, and leaving ends it.
+      // Then it only lasts while the page is open, and leaving ends it.
     }
   }
 
-  /** A step that can sign us in, which leaving has to wait for and account for. */
+  /** A step that can sign us in, which leaving must wait for. */
   async #signingIn<T>(step: (gateway: Gateway) => Promise<T>, signsIn: (result: T) => boolean) {
     const running = this.gateway().then(async (gateway) => {
       const before = this.#state;
-      // Marked before sending: if the answer is lost, we may be signed in and not know.
+      // Set before sending: if the response is lost we could be signed in without knowing.
       this.#state = 'maybe';
       try {
         const result = await step(gateway);
@@ -136,7 +135,7 @@ export class Session {
         if (this.#state === 'yes') await this.#keep(gateway);
         return result;
       } catch (error) {
-        // A "no" from Telegram settles it, unless an earlier try was never answered.
+        // A "no" from Telegram settles it, unless an earlier attempt went unanswered.
         if (answered(error) && before !== 'maybe') this.#state = 'pending';
         throw error;
       }
@@ -146,15 +145,14 @@ export class Session {
   }
 
   /**
-   * Logs in by a scanned code. A phone can say yes at any moment while the code is up, so
-   * leaving stops the wait and then deals with whatever it came to. 'stopped' when we
-   * stopped it.
+   * QR login. The phone can accept at any moment while the code is shown, so leaving cancels the
+   * wait and then handles the result. Returns 'stopped' if we cancelled.
    */
   scanIn(events: ScanEvents): Promise<'password' | 'signed-in' | 'stopped'> {
     this.stopScan();
     const stop = new AbortController();
     this.#scan = stop;
-    // Asked afresh each time: it changes while we wait.
+    // Check again each time, it changes while we wait.
     const stopped = () => stop.signal.aborted;
     const running = this.gateway().then(async (gateway) => {
       if (stopped()) return 'stopped';
@@ -176,7 +174,7 @@ export class Session {
         if (this.#state === 'yes') await this.#keep(gateway);
         return result;
       } catch (error) {
-        // A failure after the scan may have left us in, so the state stays as it is.
+        // A failure after scanning may still have signed us in, so keep the state.
         if (stopped()) return 'stopped';
         throw error;
       }
@@ -189,8 +187,8 @@ export class Session {
     this.#scan?.abort();
   }
 
-  // Asking for a code cannot sign us in (no saved tokens are sent), so leaving does not
-  // wait for it: Cancel stays instant on a bad connection.
+  // Requesting a code can't sign us in (we send no saved tokens), so leaving doesn't wait for it
+  // and Cancel stays responsive on a slow connection.
   async sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'> {
     const gateway = await this.gateway();
     const result = await gateway.sendCode(phone);
@@ -219,9 +217,9 @@ export class Session {
     );
   }
 
-  /** Drops the connection and leaves the kept login where it is. */
+  /** Closes the connection and keeps the saved login. */
   async close(): Promise<void> {
-    // Only for a kept login: destroying the connection does not log anyone out.
+    // Only for saved logins: closing the connection doesn't log out.
     this.#closed = true;
     this.stopScan();
     await this.#step;
@@ -229,16 +227,17 @@ export class Session {
     await gateway?.destroy().catch(() => {});
   }
 
-  /** Ends the login, then drops everything. Safe to call more than once. */
+  /** Logs out and cleans up. Safe to call more than once. */
   end(): Promise<Farewell> {
-    // Off the device before anything is sent: whatever happens next, this browser is out.
+    // Remove it from the device before sending anything, so this browser is logged out whatever
+    // happens next.
     if (this.#held !== null) forgetLogin(this.#held);
     this.stopScan();
     this.#farewell ??= this.#leave();
     return this.#farewell;
   }
 
-  /** A connection with the kept key taken up, or null when that cannot be had. */
+  /** A connection using the saved key, or null if we can't make one. */
   async #reconnect(key: string): Promise<Gateway | null> {
     let gateway: Gateway | null = null;
     try {
@@ -255,7 +254,7 @@ export class Session {
   async #leave(): Promise<Farewell> {
     await this.#step;
     let gateway = (await this.#gateway?.catch(() => null)) ?? null;
-    // A kept login that never got as far as a connection here still has to be ended.
+    // A saved login that never connected here still has to be ended.
     if (this.#held !== null && this.#state === 'no') {
       await gateway?.destroy().catch(() => {});
       gateway = await this.#reconnect(this.#held);
@@ -265,8 +264,8 @@ export class Session {
 
     const state = this.#state;
     if (state === 'no' && this.#shown) {
-      // A phone may have said yes without our hearing of it, so this is logged out too: in
-      // passing, with nothing to report and nothing for anyone to wait for.
+      // A phone may have accepted without us knowing, so log out quietly, without waiting or
+      // reporting.
       const left = gateway;
       void left
         .logOut()
@@ -282,14 +281,14 @@ export class Session {
         if (state !== 'pending') farewell = 'logged-out';
       } catch (error) {
         const failure = error instanceof GatewayError ? error : null;
-        // Telegram no longer knows the session: there is nothing left to end.
+        // Telegram no longer knows the session, so there's nothing to end.
         const gone = failure?.failure === 'session-lost';
         if (state === 'yes') farewell = gone ? 'logged-out' : 'logout-failed';
-        // The password was still owed, so the unanswered request did not sign us in.
+        // A password was still required, so the unanswered request didn't sign us in.
         else if (state === 'maybe' && !gone && failure?.code !== 'SESSION_PASSWORD_NEEDED') {
           farewell = 'logout-failed';
         }
-        // 'pending': Telegram had said we were not in, so there is nothing to report.
+        // 'pending': Telegram had already said we weren't in, so there's nothing to report.
       }
     }
     this.#state = 'no';
@@ -298,10 +297,10 @@ export class Session {
   }
 }
 
-/** Ends a login kept on this device while no screen is using it. */
+/** Ends a saved login while no screen is using it. */
 export async function endKept(connect: () => Promise<Gateway>, key: string): Promise<Farewell> {
   const session = new Session(connect);
-  // A failure here is dealt with by end(), which tries once more and reports it.
+  // end() handles this failure, retrying once and reporting it.
   await session.takeUp(key).catch(() => {});
   return session.end();
 }

@@ -1,7 +1,7 @@
 import type { Dictionary } from '../i18n/dictionary.ts';
 import { sharing } from '../share/numbers.ts';
 
-/** What was just done with a fresh count: where it is kept, and what left the device. */
+/** What happened with a new count: where it's saved and what was sent. */
 export function Notices({
   t,
   saved,
@@ -9,7 +9,7 @@ export function Notices({
 }: {
   t: Dictionary;
   saved: boolean;
-  /** Whether the messages read are kept on the device too. */
+  /** Whether the messages are stored too. */
   messages?: boolean;
 }) {
   return (

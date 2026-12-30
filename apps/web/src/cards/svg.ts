@@ -1,13 +1,13 @@
-// Small helpers for writing SVG by hand. Every string that reaches the markup goes
-// through text() or lettering.ts, so escaping happens in one place.
+// Small helpers for writing SVG by hand. All text in the markup goes through text() or
+// lettering.ts, so escaping is in one place.
 //
-// Lettering is drawn from TikTok Sans outlines, so a card looks the same everywhere and
-// its width is known exactly. Each drawn string is repeated in data-text, which is what
-// lets tests prove that a hidden name or word is nowhere in the picture.
+// Letters are drawn from TikTok Sans outlines, so cards look the same everywhere and text width is
+// known exactly. Each drawn string is also stored in data-text, which the tests use to check that
+// hidden names and words aren't in the image.
 //
-// Only presentation attributes are used (no <style>, style="", filters or
-// foreignObject): the page's Content-Security-Policy can reject the former inside an
-// image, and the latter taints the export canvas in some browsers.
+// Only presentation attributes are used (no <style>, style="", filters or foreignObject): the
+// Content-Security-Policy can block inline styles in images, and filters and foreignObject taint
+// the export canvas in some browsers.
 
 import { FACES, KANJI, type Face } from './glyphs.ts';
 
@@ -17,8 +17,8 @@ export const MARGIN = 120;
 export const CONTENT_WIDTH = WIDTH - MARGIN * 2;
 
 /**
- * One forbidden code point makes the whole image unreadable, and a bidi override in a
- * name would reorder the sentence around it.
+ * Removes characters that would break the image, and bidi overrides that would reorder the text
+ * around a name.
  */
 function allowed(code: number): boolean {
   if (code === 9 || code === 10 || code === 13) return true;
@@ -51,7 +51,7 @@ export function escapeXml(value: string): string {
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const graphemes = (value: string) => Array.from(segmenter.segment(value), (part) => part.segment);
 
-/** Advance width in em, rounded up: the renderers cannot measure real glyphs. */
+/** Estimated advance width in em, rounded up, since we can't measure real glyphs. */
 function advance(grapheme: string): number {
   if (/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{20E3}]/u.test(grapheme)) return 1.3;
   if (/^ /.test(grapheme)) return 0.28;
@@ -71,13 +71,13 @@ function advance(grapheme: string): number {
   return 0.8;
 }
 
-/** The wide headline face, asked for as if it were a weight. */
+/** The wide headline font, selected like a weight. */
 export const WIDE = 1000;
 
 export const faceFor = (weight: number): Face =>
   FACES[weight >= WIDE ? WIDE : weight >= 800 ? 900 : weight >= 600 ? 700 : 400];
 
-/** Whether every character can be drawn from outlines. Emoji and most scripts cannot. */
+/** Whether every character can be drawn from outlines. Emoji and most scripts can't. */
 export function covered(value: string, face: Face): boolean {
   return Array.from(value).every((char) => Object.hasOwn(face, char));
 }
@@ -91,11 +91,11 @@ export function estimateWidth(value: string, size: number, weight = 700, spacing
   }
   const parts = graphemes(value);
   const em = parts.reduce((sum, part) => sum + advance(part), 0);
-  // 6% spare for fonts that run wider than the estimate, mostly on Android.
+  // 6% extra for fallback fonts that are wider than the estimate, mostly on Android.
   return em * size * (weight >= 700 ? 1.06 : 1) + parts.length * spacing;
 }
 
-/** Shrinks first, and cuts with an ellipsis only once the text is at its smallest size. */
+/** Shrinks the text first, and only truncates with an ellipsis at the minimum size. */
 export function fitText(
   value: string,
   maxWidth: number,
@@ -108,15 +108,15 @@ export function fitText(
   const width = estimateWidth(clean, size, weight, spacing);
   if (width <= maxWidth) return { value: clean, size };
 
-  // Letter spacing does not shrink with the size.
+  // Letter spacing doesn't scale with font size.
   const gaps = Array.from(clean).length * spacing;
   const scaled = Math.floor((size * (maxWidth - gaps)) / (width - gaps));
   if (scaled >= minSize) return { value: clean, size: scaled };
 
   const parts = graphemes(clean);
   const cut = (length: number) => `${parts.slice(0, length).join('').trimEnd()}…`;
-  // The longest cut that fits, found by halving: one character at a time takes many seconds
-  // for a name thousands of characters long.
+  // Binary search for the longest prefix that fits. Trimming one character at a time takes seconds
+  // for very long names.
   let fits = 0;
   let over = parts.length;
   while (over - fits > 1) {
@@ -140,19 +140,19 @@ export interface TextStyle {
   family?: keyof typeof FAMILY;
   /** Extra space after each character, in card units. */
   spacing?: number;
-  /** Horizontal scale, for the extended display type. */
+  /** Horizontal scale for the wide display font. */
   stretch?: number;
-  /** Degrees of slant, for tags. */
+  /** Slant in degrees, for tags. */
   slant?: number;
-  /** One character, by position, in a second colour. */
+  /** Highlights one character, by index, in another colour. */
   highlight?: { at: number; fill: string };
-  /** Without it the text is drawn at `size` whatever its length. */
+  /** Without this the text is always drawn at `size`. */
   maxWidth?: number;
-  /** Smallest size before cutting. Below 40 units text is unreadable on a small phone. */
+  /** Smallest size before truncating. Below 40 units it's unreadable on a small phone. */
   minSize?: number;
   /**
-   * Ornament that repeats or frames what is said larger elsewhere. It may run small or
-   * off the card, so it must never carry a name or a word from the chat.
+   * Decoration that repeats something written larger elsewhere. It may be small or off the card,
+   * so never use it for names or words from the chat.
    */
   decor?: boolean;
 }
@@ -209,7 +209,7 @@ export function text(x: number, y: number, value: string, style: TextStyle): str
 
 export const round = (value: number) => Math.round(value * 10) / 10;
 
-/** A column with a rounded top that stands square on its baseline. */
+/** A bar with a rounded top and a flat bottom. */
 export function column(x: number, baseline: number, width: number, height: number, fill: string) {
   if (height <= 0) return '';
   const r = Math.min(12, width / 2, height);
@@ -217,7 +217,7 @@ export function column(x: number, baseline: number, width: number, height: numbe
   return `<path d="M${round(x)} ${round(baseline)}V${round(top + r)}Q${round(x)} ${round(top)} ${round(x + r)} ${round(top)}H${round(x + width - r)}Q${round(x + width)} ${round(top)} ${round(x + width)} ${round(top + r)}V${round(baseline)}Z" fill="${fill}"/>`;
 }
 
-/** mulberry32. Decorations must look the same on screen, in the export and in tests. */
+/** mulberry32, so decorations look the same on screen, in the export and in tests. */
 export function random(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -231,19 +231,19 @@ export function random(seed: number): () => number {
 
 export interface KanjiStyle {
   size: number;
-  /** Outlined unless filled. */
+  /** Outline only, unless a fill is given. */
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
   opacity?: number;
-  /** One character under the next, as Japanese runs down a page. */
+  /** Stack the characters vertically, as Japanese text can be. */
   vertical?: boolean;
 }
 
 /**
- * Japanese set from its own outlines, centred on `x`, with `y` the baseline of the first
- * character. Ornament that repeats what the page says in the reader's own language, and
- * only characters in KANJI can be drawn.
+ * Draws Japanese from its own outlines, centred on `x`, with `y` as the first character's
+ * baseline. Decoration only, repeating what the page says in words, and limited to the characters
+ * in KANJI.
  */
 export function japanese(x: number, y: number, value: string, style: KanjiStyle): string {
   const { size, fill = 'none', stroke, strokeWidth = 3, opacity, vertical = false } = style;

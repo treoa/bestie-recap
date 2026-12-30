@@ -20,8 +20,8 @@ export function listCountries(locale: string): Country[] {
 const KAZAKH_ZONES = /^Asia\/(Almaty|Aqtau|Aqtobe|Atyrau|Oral|Qostanay|Qyzylorda)$/;
 
 /**
- * Kazakhstan for a clock set there, since many phones there are set to "English (US)".
- * Otherwise the region the browser's language names, and Kazakhstan when it names none.
+ * Default to Kazakhstan if the time zone is there, since many phones there use "English (US)".
+ * Otherwise use the browser language's region, or Kazakhstan if it has none.
  */
 export function guessCountry(languages: readonly string[], timeZone: string): CountryCode {
   if (KAZAKH_ZONES.test(timeZone)) return 'KZ';
@@ -34,13 +34,13 @@ export function guessCountry(languages: readonly string[], timeZone: string): Co
 }
 
 /**
- * The number in international form, or null while too short to be one. The library only
- * formats: whether the number is real is for Telegram to say.
+ * The number in international format, or null while too short. We only format; Telegram decides if
+ * it's real.
  */
 export function fullNumber(typed: string, country: CountryCode): string | null {
   const digits = typed.replace(/\D/g, '');
   if (digits.length < 4) return null;
   if (typed.trim().startsWith('+')) return `+${digits}`;
-  // Knows which national prefixes to drop, such as the leading 8 in Kazakhstan.
+  // Knows which trunk prefixes to drop, like the leading 8 in Kazakhstan.
   return parsePhoneNumber(typed, country)?.number ?? `+${getCountryCallingCode(country)}${digits}`;
 }

@@ -9,14 +9,14 @@ import './styles.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
 
-// Framed pages can be overlaid to steal taps, and later a login code. A <meta> policy
-// cannot set frame-ancestors, so refuse here before anything is drawn.
+// A framed page could be overlaid to steal taps (or a login code). CSP in a <meta> tag can't set
+// frame-ancestors, so we check here before rendering.
 if (window.top !== window.self) {
   root.textContent = en.framed;
 } else {
-  // React would otherwise log what it catches, and an error here could quote the chat.
+  // By default React logs caught errors, which could include chat text.
   const silent = () => {};
-  // A build that keeps no messages, after one that did, leaves nothing behind.
+  // If this build doesn't keep messages but an earlier one did, delete them.
   if (!keepsMessages) {
     void forgetAllMessages();
     dropSetAside();

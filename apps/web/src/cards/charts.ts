@@ -1,4 +1,4 @@
-// Pages that compare: day by day, months, daily rhythm, who starts, who answers faster.
+// Comparison pages: the daily grid, months, time of day, who starts and who replies faster.
 
 import { formatters } from '../i18n/format.ts';
 import { box } from './art.ts';
@@ -9,25 +9,25 @@ import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, WIDTH, column, round, text } from './svg.ts';
 import { BLACK, ORANGE, WHITE, themes, type Theme } from './theme.ts';
 
-/** Index of the largest value; the earliest wins a tie, like core's busiest day. */
+/** Index of the largest value. The first one wins a tie, as core does for the busiest day. */
 const peakOf = (values: number[]) => values.indexOf(Math.max(...values));
 
 interface Columns {
   values: number[];
   baseline: number;
   height: number;
-  /** Fraction of each slot the column fills. */
+  /** How much of each slot the column fills. */
   fill: number;
   peak: number;
 }
 
-/** Columns across the full width, with the peak picked out. */
+/** Full-width bar chart with the peak highlighted. */
 function columns(theme: Theme, chart: Columns): string {
   const { values, baseline, height, fill, peak } = chart;
   const max = Math.max(...values, 1);
   const slot = CONTENT_WIDTH / values.length;
   const bars = values.map((value, i) => {
-    // A month or hour with anything in it stays visible next to a huge peak.
+    // Give any non-zero month or hour a minimum height so it doesn't disappear next to a big peak.
     const size = value > 0 ? Math.max(8, (value / max) * height) : 0;
     return column(
       MARGIN + i * slot + (slot * (1 - fill)) / 2,
@@ -57,16 +57,16 @@ function daysModel(ctx: CardContext) {
   };
 }
 
-/** Where the year grid sits: three rows of four months, a week to a column. */
+/** Layout of the year grid: three rows of four months, one column per week. */
 const GRID = { left: 140, top: 566, pitch: 41, cell: 35, block: 344 };
 
-/** A run shorter than the streak card asks for is not called a streak here either. */
+/** Don't ring a run that's too short to get a streak card. */
 function streakToRing(ctx: CardContext) {
   const { longestStreak } = ctx.stats;
   return longestStreak && longestStreak.days >= 3 ? longestStreak : null;
 }
 
-/** As on a code host's contribution graph, with the streak ringed in white. */
+/** A contribution-style year grid with the longest streak outlined in white. */
 function yearGrid(ctx: CardContext, theme: Theme): string {
   const f = formatters(ctx.t);
   const { activeDays } = ctx.stats;
@@ -202,7 +202,7 @@ export const rhythm: Card = {
           peak: m.hour,
         }),
         ...[0, 6, 12, 18].map((hour) =>
-          // Set from the left edge of its column so "00" does not hang outside the margin.
+          // Aligned to the left of its column so "00" stays inside the margin.
           text(round(MARGIN + (CONTENT_WIDTH / 24) * hour), 1012, f.hour(hour), {
             size: 40,
             weight: 400,
@@ -289,7 +289,7 @@ function replyModel(ctx: CardContext) {
   const f = formatters(ctx.t);
   const me = need(ctx.stats.replyTime.me, "the user's reply time");
   const friend = need(ctx.stats.replyTime.friend, "the friend's reply time");
-  // Compare what is printed: two equal figures must not produce a "winner".
+  // Compare the formatted values, so two numbers that look equal never produce a winner.
   const meTime = f.duration(me.medianSeconds);
   const friendTime = f.duration(friend.medianSeconds);
   const faster =

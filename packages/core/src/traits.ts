@@ -1,10 +1,9 @@
-// Words the recap gives a pair: one for the cover, and one habit for each of the two.
-// Plain counts against fixed lines, no models. A habit is only ever given to the person
-// who does it more than the other, so a card cannot claim what is not so.
+// Picks a word for the cover and one habit for each person, using simple counts and thresholds (no
+// models). A habit only goes to the person who does it more than the other.
 
 import type { PerPerson, RecapStats, Sender } from './types.ts';
 
-/** Below this many messages there is too little to read anything into. */
+/** Below this many messages there isn't enough to go on. */
 const MIN_MESSAGES = 20;
 
 type Season = 'haru' | 'natsu' | 'aki' | 'fuyu';
@@ -26,16 +25,16 @@ export type CoverWordId =
 export interface CoverWord {
   word: CoverWordId;
   /**
-   * What earned it: laughs, streak days, voice messages, photos, the busiest day's
-   * messages, the days of the longest silence, a share of messages (0 to 1), the slower
-   * median reply in seconds, or for tomo the number of messages.
+   * The figure behind the word: laughs, streak days, voice messages, photos, busiest day's
+   * messages, days of the longest silence, a share of messages (0-1), median reply seconds of the
+   * slower person, or total messages for tomo.
    */
   value: number;
 }
 
-// How much of each it takes to count as this pair's mark. The shares sit above an even
-// spread (a season 1 month in 4, the weekend 2 days in 7, night 7 hours in 24, morning 5):
-// a flat chat has earned none of them.
+// Threshold for each word. Shares are set above an even spread (a season is 1/4 of the year, the
+// weekend 2/7 of the week, night 7/24 of the day, morning 5/24), so an evenly spread chat earns
+// none of them.
 const LINE = {
   laughShare: 0.05,
   streakDays: 30,
@@ -46,25 +45,25 @@ const LINE = {
   seasonShare: 0.35,
   weekendShare: 0.38,
   photoShare: 0.05,
-  /** The busiest day against the average day that had any message. */
+  /** Busiest day compared with the average active day. */
   burst: 6,
   silenceHours: 14 * 24,
 } as const;
 
-// And the least there must be, so that one voice note or one reply earns nothing.
+// Minimum absolute numbers, so a single voice note or reply doesn't count.
 const LEAST = { laughs: 10, voice: 5, replies: 3, photos: 30, busiestDay: 150 } as const;
 
 /**
- * No word counts for more than this many times its line. Laughs or a streak can run to
- * many times theirs, and would otherwise be the word for nearly every pair.
+ * Scores are capped at this multiple of the threshold. Otherwise laughs or streaks, which can go
+ * far above it, would win almost every time.
  */
 const CAP = 1.5;
 
 const NIGHT_HOURS = [22, 23, 0, 1, 2, 3, 4];
 const MORNING_HOURS = [5, 6, 7, 8, 9];
-/** Saturday and Sunday, in a week that starts on Monday. */
+/** Saturday and Sunday (week starts on Monday). */
 const WEEKEND = [5, 6];
-// Months from January as 0, with the seasons as the northern half of the world has them.
+// Months are 0-based. Seasons are for the northern hemisphere.
 const SEASONS: [Season, number[]][] = [
   ['haru', [2, 3, 4]],
   ['natsu', [5, 6, 7]],
@@ -75,8 +74,8 @@ const SEASONS: [Season, number[]][] = [
 type Candidate = [CoverWordId, value: number, strength: number];
 
 /**
- * The one that stands furthest past its own line, or 'tomo' (friend) when none does. Of
- * words equally strong the rarer wins, which is the order they are listed in.
+ * Returns the word furthest above its threshold, or 'tomo' (friend) if none is. On a tie the rarer
+ * word wins (they're listed in that order).
  */
 export function coverWord(stats: RecapStats): CoverWord {
   const { total, replyTime } = stats;
@@ -121,7 +120,7 @@ export function coverWord(stats: RecapStats): CoverWord {
     ['warai', laughs, laughs >= LEAST.laughs ? laughs / total / LINE.laughShare : 0],
     ['tsuzuku', streak, streak / LINE.streakDays],
   ];
-  // A stable sort: of two equally strong, the one listed first stays first.
+  // The sort is stable, so ties keep the listed order.
   const [best] = candidates.sort((a, b) => Math.min(b[2], CAP) - Math.min(a[2], CAP));
   return best && best[2] >= 1 ? { word: best[0], value: best[1] } : plain;
 }
@@ -136,22 +135,22 @@ export type HabitId =
 
 export interface Habit {
   habit: HabitId;
-  /** The person's own figure: a count, or for sokuresu their median reply in seconds. */
+  /** The person's own number: a count, or median reply seconds for sokuresu. */
   value: number;
 }
 
-// The least of each before it says anything about a person.
+// Minimums before a habit says anything about someone.
 const MIN = {
   started: 5,
   replySamples: 3,
-  /** A slower typical reply than this is not "straight away", however slow the other is. */
+  /** A median reply slower than this is never called quick. */
   quickReplySeconds: 300,
   laughs: 10,
   photos: 5,
   stickers: 10,
 } as const;
 
-/** The habit where this person stands furthest ahead of the other, if any. */
+/** The habit where this person is furthest ahead of the other, if any. */
 function habitOf(stats: RecapStats, who: Sender): Habit | null {
   const them: Sender = who === 'me' ? 'friend' : 'me';
   const found: (Habit & { lead: number })[] = [];
@@ -171,7 +170,7 @@ function habitOf(stats: RecapStats, who: Sender): Habit | null {
     theirs &&
     Math.min(mine.samples, theirs.samples) >= MIN.replySamples &&
     mine.medianSeconds <= MIN.quickReplySeconds &&
-    // Compared as printed, so this cannot disagree with the reply card.
+    // Compare rounded values, so this matches the reply card.
     Math.round(mine.medianSeconds) < Math.round(theirs.medianSeconds)
   ) {
     found.push({
@@ -189,7 +188,7 @@ function habitOf(stats: RecapStats, who: Sender): Habit | null {
   return best ? { habit: best.habit, value: best.value } : null;
 }
 
-/** One habit each, or null when either of the two has none that is true. */
+/** One habit each, or null if either person has none. */
 export function habits(stats: RecapStats): PerPerson<Habit> | null {
   if (stats.total < MIN_MESSAGES) return null;
   const me = habitOf(stats, 'me');
@@ -211,7 +210,7 @@ export type DuelId =
   | 'stickers'
   | 'photos';
 
-/** One thing the two can be compared on. `winner` has more of it, or replies sooner. */
+/** One comparison between the two. `winner` has more, or replies faster. */
 export interface Duel {
   id: DuelId;
   me: number;
@@ -219,7 +218,7 @@ export interface Duel {
   winner: Sender;
 }
 
-/** The person with more must have at least this much for it to be worth a line. */
+/** The winner needs at least this much for the comparison to be shown. */
 const ENOUGH: Record<Exclude<DuelId, 'replies'>, number> = {
   messages: 1,
   starts: 5,
@@ -234,7 +233,7 @@ const ENOUGH: Record<Exclude<DuelId, 'replies'>, number> = {
   photos: 5,
 };
 
-/** Every comparison these two have a clear answer to, always in the same order. */
+/** All comparisons with a clear winner, in a fixed order. */
 export function duels(stats: RecapStats): Duel[] {
   if (stats.total < MIN_MESSAGES) return [];
   const counts: Record<Exclude<DuelId, 'replies'>, PerPerson<number>> = {
@@ -265,7 +264,7 @@ export function duels(stats: RecapStats): Duel[] {
     me &&
     friend &&
     Math.min(me.samples, friend.samples) >= MIN.replySamples &&
-    // Compared as printed, so this cannot disagree with the reply page.
+    // Compare rounded values, so this matches the reply page.
     Math.round(me.medianSeconds) !== Math.round(friend.medianSeconds)
   ) {
     found.push({
@@ -280,7 +279,7 @@ export function duels(stats: RecapStats): Duel[] {
   return found;
 }
 
-// What is fun to guess comes first; what an earlier page already told is left out.
+// The most fun ones to guess come first. Anything shown on an earlier page is left out.
 const GUESSABLE: DuelId[] = [
   'night',
   'inARow',
@@ -294,7 +293,7 @@ const GUESSABLE: DuelId[] = [
 ];
 export const QUIZ_QUESTIONS = 3;
 
-/** The questions of the guessing page, or fewer than three when there is not enough. */
+/** Quiz questions, or fewer than three if there isn't enough data. */
 export function quiz(stats: RecapStats): Duel[] {
   const all = duels(stats);
   return GUESSABLE.flatMap((id) => all.filter((duel) => duel.id === id)).slice(0, QUIZ_QUESTIONS);

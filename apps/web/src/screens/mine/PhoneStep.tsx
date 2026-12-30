@@ -13,9 +13,9 @@ export function PhoneStep({
 }: {
   t: Dictionary;
   busy: boolean;
-  /** End of a wait Telegram asked for, 0 when there is none. */
+  /** When a flood wait ends, or 0. */
   waitUntil: number;
-  /** To the road with no number and no code. */
+  /** Switches to QR login. */
   onScan: () => void;
   onSubmit: (phone: string) => void;
 }) {

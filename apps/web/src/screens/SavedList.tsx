@@ -1,4 +1,4 @@
-// The recaps kept on this device, to open again or delete.
+// Saved recaps, to reopen or delete.
 
 import { useState } from 'react';
 import type { Recap } from '../demo.ts';
@@ -19,7 +19,7 @@ export function SavedList({
   onBack,
 }: {
   t: Dictionary;
-  /** A log out that failed, which this screen must not paper over. */
+  /** A logout that failed; still warn about it here. */
   stuck: boolean;
   loggingOut: boolean;
   onStory: (recap: Recap) => void;
@@ -27,11 +27,11 @@ export function SavedList({
 }) {
   const [recaps, setRecaps] = useState(listSaved);
   const [unopened, setUnopened] = useState(false);
-  /** Entries whose online copy could not be deleted at the last try. */
+  /** Entries whose online copy couldn't be deleted last time. */
   const [stillOnline, setStillOnline] = useState<string[]>([]);
 
-  // The online copy goes first: once the entry is gone, nothing here knows where it was. A
-  // second try deletes it here whatever the server says.
+  // Delete the online copy first, because without the entry we'd lose its address. A second attempt
+  // removes the entry even if the server fails.
   const remove = async (entries: Saved[]) => {
     const tried = await Promise.all(
       entries.map(async (entry) => ({
@@ -44,7 +44,7 @@ export function SavedList({
     );
     const left = tried.filter(({ gone }) => !gone).map(({ entry }) => keyOf(entry));
     for (const { entry, gone } of tried) if (gone) forget(entry);
-    // Also clears anything spoiled that the list could not show.
+    // Also removes broken entries the list couldn't show.
     if (entries.length > 1 && left.length === 0) forgetAll();
     setStillOnline(left);
     setRecaps(listSaved());

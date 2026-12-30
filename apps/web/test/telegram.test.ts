@@ -1,5 +1,5 @@
-// The real adapter against a stubbed connection: what goes to Telegram and what comes back
-// are checked at the request level, with the library's own parsing in between.
+// The real adapter over a stubbed connection: checks requests and responses, including the
+// library's parsing.
 /* eslint-disable @typescript-eslint/require-await -- stand-ins for requests are async */
 
 import type { Message } from '@bestie/core';
@@ -48,7 +48,7 @@ const authorized = { _: 'auth.authorization', user: rawUser(1, { firstName: 'Aid
 
 type Answer = (request: { _: string; [key: string]: unknown }) => unknown;
 
-/** A client that answers requests from a table, and remembers what was asked. */
+/** A client that answers from a table and records requests. */
 function stub(answers: Record<string, Answer>) {
   const calls: { _: string; [key: string]: unknown }[] = [];
   const client = {
@@ -155,7 +155,7 @@ describe('signing in', () => {
       'auth.sendCode': () => sent(inApp),
       'auth.signIn': () => ({ _: 'auth.authorizationSignUpRequired' }),
     });
-    // What the real client does with that answer.
+    // What the real client does with that response.
     const { MtUnsupportedError } = await import('@mtcute/web');
     client.notifyLoggedIn.mockRejectedValue(new MtUnsupportedError('Signup is no longer supported'));
     await gateway.sendCode('+77000000000');
@@ -224,7 +224,7 @@ describe('signing in', () => {
 });
 
 describe('requests Telegram pushes back on', () => {
-  /** Runs one request through the real middlewares and counts the attempts. */
+  /** Runs a request through the real middlewares and counts attempts. */
   async function attempts(method: string, errors: { errorCode: number; errorMessage: string }[]) {
     vi.useFakeTimers();
     const paused: [number, string][] = [];
@@ -358,7 +358,7 @@ describe('choosing a friend', () => {
       { id: 10, name: 'User10', firstName: 'User10', username: null },
       { id: 15, name: 'User15 Long-Surname', firstName: 'User15', username: null },
     ]);
-    // The main list first, then the archive.
+    // Main list first, then the archive.
     expect(calls.map((call) => call.folderId)).toEqual([0, 0, 1]);
   });
 
@@ -377,11 +377,11 @@ describe('choosing a friend', () => {
     const users = [...people, ...old.map((id) => rawUser(id))];
     const { found, calls } = await list(dialogs, dates, users);
     expect(found.map((friend) => friend.id)).toEqual([10]);
-    // One page of the main list and no more, then the archive is still looked at.
+    // One page of the main list, then still check the archive.
     expect(calls.map((call) => call.folderId)).toEqual([0, 1]);
   });
 
-  /** The main list and the archive, one page each. */
+  /** One page each from the main list and the archive. */
   function folders(
     main: [number, string, object?][],
     archive: [number, string, object?][] = [],
@@ -465,7 +465,7 @@ describe('choosing a friend', () => {
     });
     expect(await ids(gateway, 'use')).toEqual([30]);
     expect(asked(calls, 'contacts.search')[0]).toMatchObject({ q: 'use' });
-    // Someone only the search knows of can still be read.
+    // Someone only found by search can still be read.
     await expect(gateway.history(30, null)).resolves.toMatchObject({ messages: [] });
   });
 
@@ -500,7 +500,7 @@ describe('choosing a friend', () => {
       problem: { failure: 'flood', seconds: 30 },
     });
     await vi.advanceTimersByTimeAsync(10_000);
-    // Nothing goes out inside the wait, and the contacts are still matched.
+    // No requests during the flood wait, and contacts are still matched.
     expect(await gateway.search('user5')).toMatchObject({
       friends: [{ id: 50 }],
       problem: { failure: 'flood', seconds: 20 },
@@ -551,7 +551,7 @@ describe('choosing a friend', () => {
     const { gateway } = stub({
       'messages.getDialogs': () => ({
         _: 'messages.dialogs',
-        // Chat 99 has no user to go with it, which the library refuses.
+        // Chat 99 has no matching user, which the library rejects.
         dialogs: page++ === 0 ? [rawDialog(10, 1), rawDialog(99, 2), rawDialog(15, 3)] : [],
         messages: [rawMessage(1, 10, '2026-06-01'), rawMessage(3, 15, '2026-04-01')],
         users: people,
@@ -573,8 +573,8 @@ describe('choosing a friend', () => {
       'messages.getDialogs': ({ folderId }) => {
         const first = !done.has(folderId);
         done.add(folderId);
-        // The library pages from the last chat of a page before handing any of it over, so
-        // a bad one there costs that page and the rest of its folder.
+        // The library uses a page's last chat for paging before returning it, so a bad entry there
+        // loses that page and the rest of the folder.
         const chats = folderId === 1 ? [rawDialog(15, 3)] : [rawDialog(10, 1), rawDialog(99, 2)];
         return {
           _: 'messages.dialogs',
@@ -668,7 +668,7 @@ describe('choosing a friend', () => {
       'messages.getDialogs': () => {
         asked++;
         if (asked === 2) throw rpc(400, 'SOMETHING_ODD');
-        // The second try: a page, the end of the main list, then an empty archive.
+        // The retry: one page, the end of the main list, then an empty archive.
         return asked === 1 || asked === 3 ? slice : empty;
       },
     });
@@ -724,7 +724,7 @@ describe('choosing a friend', () => {
     let listed = 0;
     const { gateway, calls } = stub({
       'messages.getDialogs': () => {
-        // An empty answer ends the list, as the server's does.
+        // An empty response ends the list, as with the real server.
         const first = listed++ === 0;
         return {
           _: 'messages.dialogs',
@@ -802,7 +802,7 @@ describe('what is kept of a message', () => {
     expect(toMessage(message(given))).toEqual({ ...base, ...kept });
   });
 
-  // The library builds these on demand and throws on ones it cannot make sense of.
+  // The library builds these lazily and throws on ones it can't parse.
   const unreadable = (extra: object, key: 'media' | 'action') =>
     Object.defineProperty(message(extra), key, {
       get: () => {
@@ -850,7 +850,7 @@ const textAt = (id: number, iso: string) => ({
   kind: 'text' as const,
 });
 
-/** Only the parts of a gateway that a test names. */
+/** Only the parts of a gateway a test needs. */
 const gatewayWith = (parts: Partial<Gateway>) =>
   ({ onPause: () => {}, destroy: async () => {}, ...parts }) as Gateway;
 
@@ -881,8 +881,8 @@ describe('reading the year', () => {
     );
     expect(history).toHaveBeenCalledTimes(2);
     expect(stats.total).toBe(3);
-    // Two conversations start in September. The January message does not count as a start:
-    // it followed the one from December by 20 minutes.
+    // Two conversations start in September. The January one doesn't count, since it followed
+    // December's by 20 minutes.
     expect(stats.conversations.total).toBe(2);
     expect(seen.map(({ read, month }) => [read, month])).toEqual([
       [2, 9],

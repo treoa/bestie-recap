@@ -1,10 +1,10 @@
-// The Worker's database, played by SQLite itself with the real schema.
+// The Worker's database, backed by real SQLite with the real schema.
 
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Env } from '../worker/index.ts';
 
-/** Where the site is, and where the Worker is. */
+/** The site's URL and the Worker's. */
 export const ORIGIN = 'https://pages.example';
 export const SERVER = 'https://recap.example';
 

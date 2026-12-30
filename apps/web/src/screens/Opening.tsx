@@ -1,5 +1,5 @@
-// A recap arriving by link: fetched, unlocked, checked and shown. It is saved only on a
-// tap: a link can come from anyone, and saving can replace a recap already here.
+// A recap opened from a link: downloaded, decrypted, validated and shown. Only saved when the user
+// taps, since anyone can make a link and saving may replace an existing recap.
 
 import { useEffect, useEffectEvent, useState } from 'react';
 import { createCardContext } from '../cards/context.ts';
@@ -15,8 +15,8 @@ import { Frame } from './mine/parts.tsx';
 type Why = Extract<Fetched, { ok: false }>['why'];
 
 /**
- * The recap, once every card of it has been drawn: fields that pass one by one can still not
- * fit together, and such a recap must not be saved.
+ * Returns the recap only if every card renders. Individually valid fields can still be
+ * inconsistent, and such a recap mustn't be saved.
  */
 function drawable(shared: Shared, t: Dictionary): Recap | null {
   try {
@@ -51,7 +51,7 @@ export function Opening({
 }: {
   t: Dictionary;
   link: string;
-  /** A log out that failed, which this screen must not paper over. */
+  /** A logout that failed; still warn about it here. */
   stuck: boolean;
   loggingOut: boolean;
   onStory: (recap: Recap) => void;
@@ -59,12 +59,12 @@ export function Opening({
 }) {
   const [why, setWhy] = useState<Why | null>(null);
   const [found, setFound] = useState<{ recap: Recap; kept?: Kept | undefined } | null>(null);
-  // Said with the recap, for the screen that offers the link again.
+  // Passed on so the share screen knows the link includes messages.
   const marked = (recap: Recap, linkWhole: boolean | undefined): Recap =>
     linkWhole ? { ...recap, linkWhole } : recap;
   const [attempt, setAttempt] = useState(0);
 
-  /** The messages that came along are kept only beside a saved recap. */
+  /** Messages from a link are only kept along with a saved recap. */
   const keepMessages = (kept: Kept | undefined) => {
     if (kept) void remember({ ...kept.chat, brought: true }, kept.messages);
   };
@@ -72,7 +72,7 @@ export function Opening({
   const arrived = useEffectEvent((got: Fetched, held: boolean) => {
     const recap = got.ok ? drawable(got.recap, t) : null;
     if (!got.ok || !recap) setWhy(got.ok ? 'unreadable' : got.why);
-    // Already here, messages and all: nothing to ask.
+    // Already saved with its messages, so just open it.
     else if (savedCopy(recap) && held) {
       onStory({ ...marked(recap, got.whole), kept: true });
     } else setFound({ recap: marked(recap, got.whole), kept: got.kept });
@@ -81,7 +81,7 @@ export function Opening({
   useEffect(() => {
     let left = false;
     void fetchShared(link).then(async (got) => {
-      // A recap saved without its messages is asked about again when a link brings them.
+      // If the recap is saved without messages and this link has them, ask again.
       const held = !got.ok || !got.kept || (await holds(got.kept.chat.name, got.kept.chat.first));
       if (!left) arrived(got, held);
     });

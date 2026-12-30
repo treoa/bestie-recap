@@ -1,7 +1,7 @@
 import { QUIZ_QUESTIONS, duels, habits, quiz } from './traits.ts';
 import type { CardId, PerPerson, RecapStats } from './types.ts';
 
-// The least data that makes each card worth showing.
+// Minimum data needed before each card is shown.
 export const MIN = {
   messages: 1,
   activeMonths: 2,
@@ -17,17 +17,17 @@ export const MIN = {
   stickersAndPhotos: 3,
   silenceHours: 48,
   duels: 4,
-  /** Words each must have said this often for the two lists to be worth setting side by side. */
+  /** Each person needs this many words said at least this often before we compare their lists. */
   listedWords: 3,
   listedUses: 3,
 } as const;
 
 const both = ({ me, friend }: PerPerson<number>): number => me + friend;
 
-/** The cards with enough data to show, in display order. */
+/** Returns the cards that have enough data, in display order. */
 export function availableCards(stats: RecapStats): CardId[] {
   const { replyTime } = stats;
-  // Only the top five are listed, but any five uses push this sum to five or more.
+  // topEmojis only holds the top five, which is still enough to tell whether there were five uses.
   const emojiUses = stats.topEmojis.overall.reduce((sum, { count }) => sum + count, 0);
 
   const cards: [CardId, boolean][] = [
@@ -46,7 +46,7 @@ export function availableCards(stats: RecapStats): CardId[] {
         (replyTime.friend?.samples ?? 0) >= MIN.replySamplesEach,
     ],
     ['silence', (stats.silence?.hours ?? 0) >= MIN.silenceHours],
-    // Guessing comes before the page that gives the answers away.
+    // The quiz comes before the page that shows the answers.
     ['quiz', quiz(stats).length >= QUIZ_QUESTIONS],
     ['versus', duels(stats).length >= MIN.duels],
     ['habits', habits(stats) !== null],

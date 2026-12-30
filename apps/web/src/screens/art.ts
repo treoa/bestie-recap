@@ -1,4 +1,4 @@
-// Decorative pictures for the HTML screens, drawn with the same lettering as the cards.
+// Decorative art for the HTML screens, using the cards' lettering.
 
 import { wedge } from '../cards/art.ts';
 import { bentWord, type Edge } from '../cards/lettering.ts';

@@ -18,7 +18,7 @@ import {
   withoutShareSheet,
 } from './helpers.ts';
 
-/** Stands in for the system share sheet, which a test cannot operate. */
+/** Fake system share sheet, since tests can't use the real one. */
 async function fakeShareSheet(
   page: Page,
   outcome: 'ok' | 'AbortError' | 'InvalidStateError' | 'NotAllowedError',
@@ -68,7 +68,7 @@ test('exports every card at full size', async ({ page }) => {
   }
 });
 
-/** How uneven the brightness is inside a box of a PNG. Flat ground with grain stays low. */
+/** Brightness variation inside part of a PNG. A flat background with grain stays low. */
 function spread(page: Page, png: Buffer, box: [number, number, number, number]) {
   return page.evaluate(
     async ([data, [x, y, width, height]]) => {
@@ -100,7 +100,7 @@ test('has the prints in the exported picture, from a cold start', async ({ page 
   await withoutShareSheet(page);
   await page.goto('/');
   await startDemo(page);
-  // The print beside the word on the cover, the first thing ever drawn.
+  // The cover's print next to the word, the first thing drawn.
   const cover = await saveImage(page);
   expect(await spread(page, cover.bytes, [560, 960, 400, 480])).toBeGreaterThan(30);
 
@@ -215,7 +215,7 @@ test('leaves the top word out of the image until it is switched on', async ({ pa
   expect(again.bytes.equals(hidden.bytes)).toBe(true);
 });
 
-// Below the poster the two names are set in lower case.
+// The names below the poster are lower-case.
 for (const [choice, expected] of [
   ['hide', 'aida &amp; bestie'],
   ['nickname', 'aida &amp; sunshine'],

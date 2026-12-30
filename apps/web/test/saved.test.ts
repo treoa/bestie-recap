@@ -31,7 +31,7 @@ beforeEach(() => {
 describe('a recap saved by an earlier build', () => {
   const KEY = 'bestie-recap';
   const ASIDE = 'bestie-recap-old';
-  // Only a build that keeps messages has something to count it from again.
+  // Only builds that keep messages can recount.
   let kept: typeof Store;
 
   beforeEach(async () => {
@@ -43,7 +43,7 @@ describe('a recap saved by an earlier build', () => {
     vi.unstubAllEnvs();
   });
 
-  /** The stored text as a build with one figure fewer would have left it. */
+  /** Stored text as an older build with one less figure would have written it. */
   const age = () => {
     kept.keep(chat('Dana'), 5);
     const text = JSON.parse(stored.get(KEY) ?? '') as {
@@ -57,7 +57,7 @@ describe('a recap saved by an earlier build', () => {
   it('is counted again from its messages', async () => {
     age();
     const count = vi.fn(counted);
-    // Listed first, as the first paint does.
+    // Listed first, as happens on first paint.
     expect(kept.listSaved()).toEqual([]);
     expect(await kept.recountSaved(count)).toBe(true);
     expect(count).toHaveBeenCalledWith('Dana', demo.stats.firstMessage?.timestamp ?? null);
@@ -224,7 +224,7 @@ describe('recaps kept on the device', () => {
 
   it('do not leave behind what they can no longer show', () => {
     const old = { savedAt: 1, me: 'a', friend: 'b', stats: demo.stats };
-    // An earlier version could hold whole sentences among the words.
+    // An older version could store whole sentences as words.
     stored.set('bestie-recap', JSON.stringify({ version: 1, recaps: [old] }));
     expect(listSaved()).toEqual([]);
     expect(stored.size).toBe(0);

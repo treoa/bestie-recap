@@ -1,5 +1,5 @@
-// The first page of the story: the year in giant flowing letters, and one Japanese word
-// for this pair, picked from their own numbers, beside a print.
+// The cover: the year in large warped letters, and a Japanese word picked for this pair from their
+// numbers, next to a print.
 
 import { coverWord, type CoverWord, type CoverWordId } from '@bestie/core';
 import { formatters } from '../i18n/format.ts';
@@ -12,15 +12,15 @@ import type { PrintName } from './prints.ts';
 import { WIDTH, estimateWidth, text } from './svg.ts';
 import { BLACK, ORANGE, PAPER, WHITE } from './theme.ts';
 
-/** The panel beside the print. Small print is `ink`, the large word takes `big`. */
+/** The panel next to the print. `ink` is for small text, `big` for the large word. */
 const GROUNDS = {
   orange: { field: ORANGE, ink: BLACK, big: WHITE },
   black: { field: BLACK, ink: WHITE, big: ORANGE },
-  // Framed, since it would otherwise vanish into the paper around it.
+  // Needs a frame, or it blends into the paper around it.
   paper: { field: PAPER, ink: BLACK, big: ORANGE },
 };
 
-/** Every word has a print of its own, chosen for what the word means. */
+/** Each word has its own print, picked to match its meaning. */
 export const COVER_LOOK: Record<
   CoverWordId,
   { print: PrintName; ground: keyof typeof GROUNDS }
@@ -42,7 +42,7 @@ export const COVER_LOOK: Record<
   saikai: { print: 'sails', ground: 'black' },
 };
 
-/** The words whose figure is a share of all the messages. */
+/** Words whose number is a share of all messages. */
 const SHARES: ReadonlySet<CoverWordId> = new Set([
   'yoru',
   'asa',
@@ -56,7 +56,7 @@ const SHARES: ReadonlySet<CoverWordId> = new Set([
 const PANEL = { y: 850, width: 408, height: 720 };
 const SYLLABLE = 190;
 
-/** The figure behind the word, written as its kind asks. */
+/** Formats the number behind the word. */
 function figure(ctx: CardContext, found: CoverWord): string {
   const f = formatters(ctx.t);
   if (SHARES.has(found.word)) return f.percent(found.value);
@@ -95,7 +95,7 @@ export const cover: Card = {
         fill: BLACK,
         maxWidth: 900,
       });
-    // Both syllables at one size, that of the wider one.
+    // Use the same size for both syllables, based on the wider one.
     const widest = Math.max(...m.parts.map((part) => estimateWidth(part, SYLLABLE, 900)));
     const syllable = Math.min(SYLLABLE, Math.floor((SYLLABLE * room) / widest));
     const [first, second] = t.thanks(year);
@@ -118,7 +118,7 @@ export const cover: Card = {
         centred(PANEL.y + 58, t.oneWord[0], 40, 400),
         centred(PANEL.y + 106, t.oneWord[1], 40, 400),
         ...m.parts.map((part, i) =>
-          // The two stay about the same middle, closer together when they are set smaller.
+          // Keep the pair centred on the same point; smaller text sits closer together.
           centred(PANEL.y + 354 + (i - 0.5) * syllable * 0.89, part, syllable, 900, big),
         ),
         centred(PANEL.y + 510, m.name, 48, 700),

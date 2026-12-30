@@ -1,21 +1,20 @@
-// One tab at a time holds a connection. Telegram ends a login whose key arrives over two
-// connections at once (AUTH_KEY_DUPLICATED, core.telegram.org/api/errors), and every tab
-// would use the same kept key.
+// Only one tab connects at a time. Telegram revokes a key used over two connections at once
+// (AUTH_KEY_DUPLICATED, core.telegram.org/api/errors), and every tab would use the same saved key.
 
 import { GatewayError, type Gateway } from './gateway.ts';
 import { loadGateway } from './load.ts';
 
 const LOCK = 'bestie-recap-login';
-/** Long enough for a connection this tab has just let go of to finish closing. */
+/** Long enough for a connection this tab just closed to finish closing. */
 const WAIT_MS = 2000;
 
-/** Settles once this tab has let go of everything it asked for so far. */
+/** Resolves once this tab has released everything it requested. */
 let free: Promise<void> = Promise.resolve();
 
 /**
- * The means to let go, or null when another tab keeps holding the lock. This tab's own
- * earlier connection, which may still be loading or closing, is waited out first: only
- * another tab is what the short patience is for.
+ * Returns a release function, or null if another tab holds the lock. We first wait for this tab's
+ * own previous connection, which may still be loading or closing, so the short timeout only
+ * applies to other tabs.
  */
 async function hold(): Promise<(() => void) | null> {
   const before = free;
@@ -35,9 +34,9 @@ async function hold(): Promise<(() => void) | null> {
   };
 }
 
-/** The browser's lock, which only another tab can be holding by now. */
+/** The browser lock, which only another tab can hold at this point. */
 function ask(): Promise<(() => void) | null> {
-  // Safari before 15.4 has no locks, and there every tab goes ahead.
+  // Safari before 15.4 has no Web Locks, so every tab goes ahead there.
   if (!('locks' in navigator)) return Promise.resolve(() => {});
   const patience = new AbortController();
   const timer = setTimeout(() => {
@@ -47,21 +46,21 @@ function ask(): Promise<(() => void) | null> {
     navigator.locks
       .request(LOCK, { signal: patience.signal }, () => {
         clearTimeout(timer);
-        // Held until the promise given back here settles.
+        // Holds the lock until the returned promise resolves.
         return new Promise<void>((release) => {
           resolve(release);
         });
       })
       .catch(() => {
         clearTimeout(timer);
-        // Only our own giving up means another tab. A browser may refuse locks outright, as
-        // with site data blocked, and then we go on without one.
+        // Only our own timeout means another tab has it. Some browsers refuse locks (e.g. site data
+        // blocked), and then we carry on without one.
         resolve(patience.signal.aborted ? null : () => {});
       });
   });
 }
 
-/** A gateway only while no other tab has one. Destroying it lets the next tab in. */
+/** Creates a gateway only if no other tab has one. Destroying it releases the lock. */
 export async function loadAlone(): Promise<Gateway> {
   const release = await hold();
   if (!release) throw new GatewayError('elsewhere');

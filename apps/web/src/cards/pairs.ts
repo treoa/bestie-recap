@@ -1,5 +1,5 @@
-// Pages about the two side by side: guess who, head to head, the longest silence, each
-// one's words, and the word each drew out furthest.
+// Pages comparing the two: quiz, head to head, longest silence, each one's words, and the most
+// stretched word.
 
 import { duels, quiz, type Duel, type Sender, type WordCount } from '@bestie/core';
 import { formatters } from '../i18n/format.ts';
@@ -12,7 +12,7 @@ import { BLACK, ORANGE, WHITE, themes } from './theme.ts';
 
 const SIDES: readonly Sender[] = ['me', 'friend'];
 const RIGHT_EDGE = WIDTH - MARGIN;
-/** As many rows as the page holds. */
+/** As many rows as fit on the page. */
 const ROWS = 7;
 
 const shown = (ctx: CardContext, duel: Duel, who: Sender) => {
@@ -95,7 +95,7 @@ export const versus: Card = {
 function quizModel(ctx: CardContext) {
   return quiz(ctx.stats).map((duel) => ({
     question: ctx.t.card.quiz.questions[duel.id] ?? ctx.t.card.versus.labels[duel.id],
-    // Left out of the model until asked for, so that nothing can give it away.
+    // Kept out of the model until requested, so it can't leak.
     answer: ctx.showAnswers
       ? {
           name: ctx.names[duel.winner],
@@ -196,7 +196,7 @@ function wordsModel(ctx: CardContext) {
   const open = ctx.showWords;
   const person = (who: Sender) => ({
     name: ctx.names[who],
-    // A covered word is left out of the model altogether, as on the word of the year.
+    // A hidden word isn't put in the model at all, same as the word of the year.
     list: words[who].map(({ word, count }) => ({ word: open ? word : null, count })),
     own: open ? ownWord[who] : null,
     laugh: open ? (laughWord[who]?.word ?? null) : null,
@@ -294,7 +294,7 @@ function stretchModel(ctx: CardContext) {
   return { me: person('me'), friend: person('friend') };
 }
 
-/** Where the black half begins. */
+/** Where the black half starts. */
 const SPLIT = 1060;
 
 export const stretchCard: Card = {

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-/** Screens are swapped without a page load, so focus has to be moved by hand. */
+/** Screens change without a page load, so move focus manually. */
 export function useFocusOnMount<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   useEffect(() => {

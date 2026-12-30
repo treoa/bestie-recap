@@ -1,5 +1,5 @@
--- Run once on a database made before 29 December 2026. A new one has these from
--- schema.sql, and running this on it fails without changing anything.
+-- Only for databases created before 29 December 2026; run it once. New databases already
+-- have these columns from schema.sql, and running this there fails without changes.
 ALTER TABLE totals ADD COLUMN voiceSeconds INTEGER;
 ALTER TABLE totals ADD COLUMN busiestDayMessages INTEGER;
 ALTER TABLE totals ADD COLUMN longestSilenceHours INTEGER;

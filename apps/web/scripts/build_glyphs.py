@@ -1,4 +1,4 @@
-"""Turns TikTok Sans, and a few Japanese characters of Dela Gothic One, into outline data.
+"""Converts TikTok Sans, plus a few Japanese characters from Dela Gothic One, to outline data.
 
 Cards are SVG images, which cannot load page fonts, so lettering is drawn as paths.
 This also makes them identical on every device and allows the lettering to be bent.
@@ -87,7 +87,7 @@ def instance(location):
 
 
 def web_font(location, name):
-    """A small copy for the screens, which can load a font where a card cannot."""
+    """Writes a subsetted web font for the HTML screens (cards use outlines instead)."""
     font = instance(location)
     options = subset.Options()
     options.flavor = "woff2"

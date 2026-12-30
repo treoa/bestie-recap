@@ -7,17 +7,17 @@ export interface Recap {
   friend: string;
   stats: RecapStats;
   cards: StoryPage[];
-  /** Invented chat: stamped on the cards, the file names and the screens. */
+  /** Invented chat, marked as such on cards, file names and screens. */
   demo: boolean;
-  /** False when the browser would not save it. */
+  /** False if the browser refused to save it. */
   kept?: boolean;
-  /** The messages it was counted from are on the device. */
+  /** The messages it was counted from are stored on this device. */
   messagesKept?: boolean;
-  /** The link it came by carries the messages. */
+  /** The link it came from includes the messages. */
   linkWhole?: boolean;
 }
 
-/** The demo goes through the same core code as a real chat will. */
+/** The demo uses the same core code as real chats. */
 export function buildDemoRecap(): Recap {
   const chat = createSampleChat();
   const stats = computeRecap(chat.messages, { period: chat.period, timeZone: chat.timeZone });

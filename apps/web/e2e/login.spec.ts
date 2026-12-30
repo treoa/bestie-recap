@@ -1,5 +1,5 @@
-// The whole login, against the stand-in gateway. The last digit of the number picks what
-// goes wrong (see src/telegram/fake.ts). No request here can reach Telegram.
+// The full login flow against the fake gateway. The last digit of the phone number picks a failure
+// (see src/telegram/fake.ts). Nothing here reaches Telegram.
 
 import { expect, type Page } from '@playwright/test';
 import { FAKE_ORIGIN } from '../playwright.config.ts';
@@ -20,7 +20,7 @@ import {
 
 test.use({ baseURL: FAKE_ORIGIN });
 
-/** What the page sent to the totals endpoint. This build has no server behind it. */
+/** Requests to the stats endpoint. This build has no server. */
 let sent: { body: Record<string, unknown>; origin: string | undefined }[] = [];
 
 test.beforeEach(async ({ page }) => {
@@ -44,7 +44,7 @@ const calls = (page: Page) =>
 const count = async (page: Page, call: string) =>
   (await calls(page)).filter((made) => made === call).length;
 
-/** No screen of the flow may scroll sideways on the small phones we test. */
+/** No screen may scroll sideways on the small phones we test. */
 async function fits(page: Page) {
   const spill = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
@@ -85,7 +85,7 @@ const keptLogin = (page: Page) =>
     LOGIN,
   );
 
-/** Changes the kept login as something outside the page would. */
+/** Changes the saved login from outside the app. */
 const alterLogin = (page: Page, change: { key?: string; usedAt?: number }) =>
   page.evaluate(
     ([name, with_]) => {
@@ -95,7 +95,7 @@ const alterLogin = (page: Page, change: { key?: string; usedAt?: number }) =>
     [LOGIN, change] as const,
   );
 
-/** A browser that will not take the login, or anything else. */
+/** A browser that refuses to store anything. */
 const refuseStorage = (page: Page) =>
   page.addInitScript(() => {
     Storage.prototype.setItem = () => {
@@ -110,7 +110,7 @@ async function walkStory(page: Page) {
   }
 }
 
-/** Whether closing the tab now would ask the user to confirm. */
+/** Whether closing the tab would show a confirmation. */
 const warnsOnClose = (page: Page) =>
   page.evaluate(() => {
     const event = new Event('beforeunload', { cancelable: true });
@@ -131,7 +131,7 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   await expect(page.getByText('sends us rounded totals', { exact: false })).toBeVisible();
   await expect(button(page, /My recaps/)).toHaveCount(0);
   await button(page, 'Make my recap').click();
-  // Said before anything is typed: the login will outlive the visit.
+  // Before typing anything, the user is told the login will persist.
   await expect(page.getByText('stay logged in until you log out or', { exact: false })).toBeVisible();
   await expect(page.getByText('Not affiliated with Telegram', { exact: false })).toBeVisible();
   await expect(button(page, 'Send code')).toBeDisabled();
@@ -159,7 +159,7 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   await settled(page);
   await expect(page.getByText('made-up chat', { exact: false })).toHaveCount(0);
   expect((await saveImage(page)).name).toBe('bestie-recap-2026-cover.png');
-  // A real chat is not called made up anywhere, the name dialog included.
+  // A real chat is never labelled as made up, including in the name dialog.
   await button(page, 'Name').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByText('made-up chat', { exact: false })).toHaveCount(0);
@@ -170,7 +170,7 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   await expect(button(page, 'Watch again')).toBeVisible();
   await fits(page);
 
-  // The second chat needs no second login.
+  // No second login for the second chat.
   await button(page, 'Pick another chat').click();
   await expect(heading(page)).toHaveText('Who is your bestie?');
   await page.getByLabel('Search by name').fill('@zarina_k');
@@ -188,7 +188,7 @@ test('two chats on one login, from phone number to logged out', async ({ page, c
   expect(requests.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(`${origin}/`)))
     .toEqual([]);
   expect(sockets).toEqual([]);
-  // Logged out, one thing is kept, and nothing of the login is in it.
+  // After logout only one thing is stored, and it contains nothing from the login.
   await expect(page.getByText('This browser is logged in', { exact: false })).toHaveCount(0);
   const kept = await stored(page);
   expect({ ...kept, writes: [], local: 0 }).toEqual(NOTHING_STORED);
@@ -214,13 +214,13 @@ test('a saved recap opens after a reload without logging in, and can be deleted'
   await walkStory(page);
   await expect(page.getByText('opened from this device', { exact: false })).toBeVisible();
   await button(page, 'My recaps').click();
-  // Telegram was not asked anything, and nothing was sent a second time.
+  // No extra requests to Telegram and nothing sent twice.
   expect(await calls(page)).toEqual([]);
   expect(sent).toHaveLength(1);
 
   await button(page, /^Delete/).click();
   await expect(page.getByText('Nothing is saved on this device.')).toBeVisible();
-  // Deleting recaps is not logging out.
+  // Deleting recaps doesn't log out.
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([LOGIN]);
   await button(page, 'Back').click();
   await expect(button(page, /My recaps/)).toHaveCount(0);
@@ -257,7 +257,7 @@ test('a reload, or a later visit, goes to the chats with no code', async ({ page
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
 
-  // The tab is closed and the site opened again.
+  // Close the tab and open the site again.
   await page.close();
   const other = await context.newPage();
   await other.goto('/');
@@ -350,7 +350,7 @@ test('Log out from a tab that is waiting its turn still ends the login', async (
 });
 
 test.describe('the library cannot be fetched for a kept login', () => {
-  // The browser reports the failed download itself.
+  // The browser logs the failed download itself.
   test.use({ allowNoise: true });
 
   test('keeps the login, and a log out that could not be sent says so', async ({ page }) => {
@@ -439,7 +439,7 @@ test('going back and in again while the library still loads is not another tab',
   page,
 }) => {
   await toPicker(page);
-  // Slower than the patience kept for another tab.
+  // Longer than the wait for another tab's lock.
   await page.route('**/assets/fake-*.js', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     await route.continue();
@@ -461,7 +461,7 @@ test('a browser that refuses locks can still log in', async ({ page }) => {
   await toPicker(page);
 });
 
-/** The fake's stand-in for the phone that scans. */
+/** The fake phone that scans the code. */
 const scanned = (page: Page, answer: 'password' | 'signed-in' | 'clock') =>
   page.evaluate((given) => {
     (window as unknown as { __scan: (value: string) => void }).__scan(given);
@@ -512,7 +512,10 @@ test('the phone number is still one press away, and the wait for a scan stops', 
   await expect(heading(page)).toHaveText('Who is your bestie?');
 });
 
-/** The rows of the message store, with any bytes read as text, as someone at the disk would. */
+/**
+ * Rows of the message store with bytes decoded as text, as someone reading the disk would see
+ * them.
+ */
 const storedMessages = (page: Page) =>
   page.evaluate(async () => {
     const present = (await indexedDB.databases()).some(
@@ -567,7 +570,7 @@ test('counting a chat again asks only for what is new, from messages kept locked
   expect(Object.keys(row ?? {}).sort()).toEqual(
     ['account', 'bytes', 'first', 'friend', 'iv', 'name', 'text', 'timeZone', 'year'],
   );
-  // Neither the words of the chat nor the shape they were packed from.
+  // Neither the chat's words nor the packed format appear.
   expect(row?.['text']).not.toMatch(/did you eat|"sender"|"timestamp"/);
 
   await button(page, 'Pick another chat').click();
@@ -575,7 +578,7 @@ test('counting a chat again asks only for what is new, from messages kept locked
   expect(await count(page, 'history')).toBe(pages + 1);
 });
 
-/** Rewrites a plain field of every row, as another account or another zone would have. */
+/** Changes a plain field on every row, as another account or time zone would. */
 const spoil = (page: Page, field: 'account' | 'timeZone') =>
   page.evaluate(async (name) => {
     const database = await new Promise<IDBDatabase>((resolve) => {
@@ -685,7 +688,7 @@ test('after a week away the login ends, and the recaps are still counted again',
   await pick(page, 'Zarina');
   await expect(page.getByText('messages with Zarina were counted', { exact: false })).toBeVisible();
   await expect.poll(async () => (await storedMessages(page))?.length).toBe(2);
-  // Both as an earlier build, with one figure fewer, would have left them.
+  // Both as an older build with one less figure would have saved them.
   await page.evaluate(() => {
     const kept = JSON.parse(localStorage.getItem('bestie-recap') ?? '') as {
       recaps: { stats: Record<string, unknown> }[];
@@ -704,7 +707,7 @@ test('after a week away the login ends, and the recaps are still counted again',
     });
   await expect.poll(counted).toBe(2);
   await expect.poll(async () => await keptLogin(page)).toBeNull();
-  // The login alone ends: the messages stay with their recaps.
+  // Only the login ends; the messages stay.
   expect(await storedMessages(page)).toHaveLength(2);
 });
 
@@ -717,7 +720,7 @@ test('logging in again after the week reads only what is new', async ({ page }) 
   await expect.poll(async () => await keptLogin(page)).toBeNull();
   await toPicker(page);
   await countDana(page);
-  // The page was loaded afresh, so these are this visit's alone.
+  // The page was reloaded, so these counts are from this visit only.
   expect(await count(page, 'history')).toBe(1);
 });
 
@@ -751,7 +754,7 @@ test('leaving the QR code stops the wait and says nothing about logging out', as
   await button(page, 'Cancel').click();
   await expect(button(page, 'Make my recap')).toBeVisible();
   await expect.poll(() => count(page, 'scanStopped')).toBe(1);
-  // In case a phone had said yes unheard. Nothing on screen waits for it or reports it.
+  // In case the phone accepted without us knowing. The UI doesn't wait or report.
   await expect.poll(() => count(page, 'logOut')).toBe(1);
   await expect(page.getByText('could not log out', { exact: false })).toHaveCount(0);
 });
@@ -791,7 +794,7 @@ test('a login left unused for a week is ended on the next visit', async ({ page 
 });
 
 test('two quick taps on Log out stay on the site', async ({ page }) => {
-  // A page behind ours, for a second step back to fall through to.
+  // A page behind ours, so a second Back step has somewhere to go.
   await page.goto('/?behind');
   await toPicker(page);
   const home = page.url();
@@ -804,7 +807,7 @@ test('two quick taps on Log out stay on the site', async ({ page }) => {
     element.click();
   });
   await expect(button(page, 'Make my recap')).toBeVisible();
-  // Time for a second move, if one was asked for, to happen.
+  // Give a second navigation time to happen, if one was requested.
   await page.waitForTimeout(500);
   await expect(button(page, 'Make my recap')).toBeVisible();
   expect(page.url()).toBe(home);
@@ -818,7 +821,7 @@ test('still warns after a sign-in that got no answer, on whatever step follows',
   await button(page, 'Change the number').click();
   await expect(page.getByLabel('Phone number')).toBeVisible();
   expect(await warnsOnClose(page)).toBe(true);
-  // Leaving for the file route ends it.
+  // Going to the file import ends it.
   await button(page, /Use a chat export/).click();
   await expect.poll(() => calls(page)).toContain('logOut');
 });
@@ -840,9 +843,8 @@ test('Cancel while a step back is under way ends on the intro, not off the site'
   await expect(page.getByText('Logging out.', { exact: false })).toHaveCount(0);
   await page.goForward();
   await expect(page.getByLabel('Phone number')).toBeVisible();
-  // Added after the app's own listener: by now the app has asked to step back from the
-  // forgotten story, and the browser has not done it yet. With nothing to log out of,
-  // Cancel leaves at once.
+  // Registered after the app's listener, so the app has asked to go back from the forgotten story
+  // but the browser hasn't yet. With nothing to log out, Cancel leaves at once.
   await page.evaluate(() => {
     window.addEventListener('popstate', () => {
       if ((history.state as { depth?: number } | null)?.depth !== 2) return;
@@ -879,7 +881,7 @@ for (const [figure, says] of [
 }
 
 const breakCards = (page: Page) =>
-  // Stands for any fault in drawing a card.
+  // Simulates a failure while drawing a card.
   page.evaluate(() => {
     window.encodeURIComponent = () => {
       throw new Error('no card');
@@ -919,7 +921,7 @@ test('a story that cannot be drawn with a login not kept offers only a log out',
 });
 
 test.describe('a login screen that cannot be fetched', () => {
-  // The browser reports the failed download itself.
+  // The browser logs the failed download itself.
   test.use({ allowNoise: true });
 
   test('offers a reload, not a blank page', async ({ page }) => {
@@ -937,7 +939,7 @@ test('asks for the password only when the account has one', async ({ page }) => 
   await enterCode(page);
   await expect(heading(page)).toHaveText('Two-step verification');
   await expect(page.getByText('Hint: name of a pet')).toBeVisible();
-  // So that the browser does not offer to save it for every page on the address.
+  // So the browser doesn't offer to save it for every page on this origin.
   await expect(page.locator('input[type=password]')).toHaveAttribute('autocomplete', 'one-time-code');
   await fits(page);
 
@@ -981,7 +983,7 @@ test('stops for a number with no account, without signing up', async ({ page }) 
   await sendCode(page, 3);
   await enterCode(page);
   await expect(heading(page)).toHaveText('No account for this number');
-  // The attempt is cleared at Telegram, without claiming we had ever been logged in.
+  // The attempt is cleared at Telegram, without claiming we were ever logged in.
   expect(await count(page, 'logOut')).toBe(1);
   await expect(page.getByText('You are logged out.')).toHaveCount(0);
   expect(await count(page, 'destroy')).toBe(1);
@@ -1036,7 +1038,7 @@ test('finds someone the list missed by asking Telegram, and reads that chat', as
   await expect(page.getByText('reads your contact list', { exact: false })).toBeVisible();
   await box.fill('z');
   await expect(page.getByText('Type at least two letters', { exact: false })).toBeVisible();
-  // One letter is not worth a request.
+  // A single letter doesn't send a search.
   expect(await count(page, 'search')).toBe(0);
 
   await box.fill('@zarina_k');
@@ -1081,7 +1083,7 @@ test('cancelling a read goes back to the chats, still logged in', async ({ page 
   await button(page, 'Cancel').click();
   await expect(heading(page)).toHaveText('Who is your bestie?');
   await expect(page.getByRole('listitem')).toHaveCount(7);
-  // And the next chat can be read straight away.
+  // The next chat can be read right away.
   await pick(page, 'Dana');
   await expect(heading(page)).toHaveText('Your recap is ready');
   expect(await count(page, 'logOut')).toBe(0);
@@ -1120,7 +1122,7 @@ test('warns before closing only while a login could be left behind', async ({ pa
   await button(page, 'Send code').click();
   await enterCode(page);
   await expect(heading(page)).toHaveText('Who is your bestie?');
-  // Kept on the device, so closing the page loses nothing.
+  // Stored on the device, so closing the page loses nothing.
   expect(await warnsOnClose(page)).toBe(false);
 });
 
@@ -1195,7 +1197,7 @@ test('going Forward to a forgotten story never hides an open login', async ({ pa
   await page.goForward();
   await expect(heading(page)).toHaveText('Who is your bestie?');
 
-  // The story's entry is still ahead, but the story is gone.
+  // The story is still in forward history but no longer exists.
   await page.goForward();
   await page.waitForTimeout(300);
   await expect(heading(page)).toHaveText('Who is your bestie?');
@@ -1216,7 +1218,7 @@ test('the end screen does not claim a save the browser refused', async ({ page }
 test('a chat export sends its totals once, and nothing if you leave before it is read', async ({
   page,
 }) => {
-  // As slow as a large file, so that there is time to leave.
+  // Slow, like a large file, so there's time to leave.
   await page.addInitScript(() => {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- re-bound by call
     const read = Blob.prototype.text;
@@ -1256,7 +1258,7 @@ test.describe('fifteen quiet minutes, with a login the browser would not keep', 
     await expect.poll(() => count(page, 'logOut')).toBe(1);
     await expect(card(page)).toBeVisible();
     await walkStory(page);
-    // Nothing on the end screen may speak of a login that is over.
+    // The end screen mustn't mention a login that has ended.
     await expect(page.getByText('You are logged out.')).toBeVisible();
     await expect(page.getByText('still logged in', { exact: false })).toHaveCount(0);
     await expect(button(page, 'Pick another chat')).toHaveCount(0);
@@ -1279,7 +1281,7 @@ test.describe('fifteen quiet minutes, with a login the browser would not keep', 
   test('end a read that has stopped arriving', async ({ page }) => {
     await page.clock.install();
     await toPicker(page);
-    // The fake's friend 4 sends one page and then nothing.
+    // The fake's friend 4 sends one page and then stalls.
     await pick(page, 'Slow');
     await page.clock.fastForward('16:00');
     await expect(heading(page)).toHaveText('Stopped after 15 quiet minutes');
@@ -1303,7 +1305,7 @@ test('rounded totals go once for each count, with no box to tick', async ({ page
   await expect.poll(() => sent.length).toBe(1);
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByText('database backups', { exact: false })).toBeVisible();
-  // Written out, not taken from the code: this list is what the notice promises.
+  // Written by hand, not from the code: this is what the notice promises.
   expect(Object.keys(sent[0]?.body ?? {})).toEqual([
     'year',
     'messages',

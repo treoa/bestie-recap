@@ -1,4 +1,4 @@
-// Text fitting works from estimated widths, so measure the real glyphs in each engine.
+// Text fitting uses estimated widths, so check real glyph sizes in each browser.
 import { expect } from '@playwright/test';
 import { build, everything, hugeStats } from '../test/helpers.ts';
 import { test } from './helpers.ts';
@@ -36,7 +36,7 @@ for (const [label, context] of Object.entries(cases)) {
 
         document.body.style.margin = '0';
         document.body.innerHTML = markup;
-        // Lettering is a group of outlines; ornament is allowed to run off the card.
+        // Lettering is made of outline groups; decorations may run off the card.
         const nodes = document.querySelectorAll('svg text, svg g[data-text]');
         const boxes = Array.from(nodes)
           .filter((node) => !node.hasAttribute('data-decor'))
@@ -56,7 +56,7 @@ for (const [label, context] of Object.entries(cases)) {
               Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
             const height =
               Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
-            // Glyph boxes carry spare ascent and descent, so a sliver of overlap is normal.
+            // Glyph boxes include extra ascent and descent, so a small overlap is normal.
             if (width > 1 && height > 0.3 * Math.min(a.rect.height, b.rect.height)) {
               faults.push(`overlap: "${a.value}" and "${b.value}"`);
             }
@@ -64,7 +64,7 @@ for (const [label, context] of Object.entries(cases)) {
         }
         return { wellFormed: true, faults };
       }, svg);
-      // Soft, so one crowded card does not hide the state of those after it.
+      // Soft assertion, so one crowded card doesn't hide problems on later ones.
       expect.soft(report, id).toEqual({ wellFormed: true, faults: [] });
     }
   });

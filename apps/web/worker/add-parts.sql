@@ -1,4 +1,4 @@
--- Run once on a database made before messages could go with a copy, then schema.sql, which
--- adds the table for them. A new database needs only schema.sql, and running this on it
--- fails without changing anything.
+-- Only for databases created before copies could include messages: run this once, then
+-- schema.sql to add the parts table. New databases only need schema.sql; running this there
+-- fails without changes.
 ALTER TABLE recaps ADD COLUMN pieces INTEGER NOT NULL DEFAULT 0;

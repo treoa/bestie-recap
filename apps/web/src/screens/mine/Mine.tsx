@@ -1,5 +1,5 @@
-// A recap of your own chats: log in, pick a friend, read the year, pick another. The login
-// is kept on the device until you log out, so that next time starts at the chats.
+// Recap of your own chats: log in, pick a friend, read the year, pick another. The login stays
+// until you log out, so next time you start at the chat list.
 
 import { sharedNumbers } from '@bestie/core';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -62,13 +62,13 @@ export default function Mine({
   onLogout,
 }: {
   t: Dictionary;
-  /** While a story is shown over this flow: it draws nothing and keeps the login. */
+  /** While a story covers this flow: render nothing but stay logged in. */
   hidden: boolean;
   onExit: () => void;
-  /** To the road without a login, offered before anything is typed. */
+  /** Opens the no-login import, offered before anything is typed. */
   onImport: () => void;
   onStory: (recap: Recap) => void;
-  /** Called when a log out starts. This screen may be gone before it finishes. */
+  /** Called when logout starts. This screen may be gone before it finishes. */
   onLogout: (farewell: Promise<Farewell>) => void;
 }) {
   const [step, setStep] = useState<Step>(() => {
@@ -85,9 +85,9 @@ export default function Mine({
   const [listPausedUntil, setListPausedUntil] = useState(0);
   const session = useRef<Session | null>(null);
   const reading = useRef<AbortController | null>(null);
-  /** Goes up whenever we give up on what is in flight, so late answers are ignored. */
+  /** Incremented to ignore responses from requests we've given up on. */
   const turn = useRef(0);
-  /** When you last did something, or Telegram last sent a page of the chat. */
+  /** Time of the last user action or message page. */
   const active = useRef(0);
 
   const current = () => (session.current ??= new Session(loadAlone, loadGateway));
@@ -97,10 +97,7 @@ export default function Mine({
     return () => turn.current === started;
   };
 
-  /**
-   * These screens let go of the login. One kept on the device stays, unless `ending`; any
-   * other is ended, logging out if there is something to log out of.
-   */
+  /** Releases the login. A saved login stays unless `ending`; others are logged out if needed. */
   const leave = useCallback((ending: boolean): Promise<Farewell> => {
     turn.current++;
     reading.current?.abort();
@@ -123,7 +120,7 @@ export default function Mine({
 
   const stop = useCallback(
     async (reason: StopReason) => {
-      // The login was ended from elsewhere: what was read with it goes too.
+      // The session was revoked elsewhere, so delete what was read with it.
       if (reason === 'sessionLost') {
         void forgetAllMessages();
         forgetWholeLinks();
@@ -138,7 +135,7 @@ export default function Mine({
   );
 
   const fail = async (error: unknown) => {
-    // Anything that is not an answer from Telegram is the code failing to load.
+    // Anything that isn't a Telegram response means the code failed to load.
     const known = error instanceof GatewayError ? error : new GatewayError('network');
     if (known.failure === 'no-account') await stop('noAccount');
     else if (known.failure === 'email-setup') await stop('emailSetup');
@@ -152,7 +149,7 @@ export default function Mine({
     }
   };
 
-  /** Runs one sign-in step with the buttons held. */
+  /** Runs a sign-in step with the buttons disabled. */
   const act = async (work: (still: () => boolean) => Promise<void>) => {
     const still = sameTurn();
     setBusy(true);
@@ -180,8 +177,7 @@ export default function Mine({
       gateway.onPause('chats', (seconds) => {
         if (still()) setListPausedUntil(Date.now() + seconds * 1000);
       });
-      // Only puts likely names on top. The list and the search work without it, so a
-      // failure is not worth a message.
+      // Only used to sort likely friends first, so failures are ignored.
       void gateway
         .frequent()
         .then((people) => {
@@ -203,8 +199,7 @@ export default function Mine({
     }
   };
 
-  // The same function from one render to the next, or each batch of the listing would
-  // restart the pause before a search.
+  // Keep the function identity stable, or each list batch would restart the search debounce.
   const search = useCallback(
     async (query: string): Promise<SearchResult> => {
       const started = turn.current;
@@ -213,8 +208,7 @@ export default function Mine({
         return (await gateway?.search(query)) ?? { friends: [], problem: null };
       } catch (error) {
         const problem = error instanceof GatewayError ? error : new GatewayError('network');
-        // Not if we have since moved on: a search answering during a log out must not
-        // take over the screen.
+        // Ignore if we've moved on, so a late search result can't take over during logout.
         if (problem.failure === 'session-lost' && turn.current === started) {
           await stop('sessionLost');
         }
@@ -224,7 +218,7 @@ export default function Mine({
     [stop],
   );
 
-  /** Takes up the login kept on this device and goes straight to the chats. */
+  /** Uses the saved login and goes straight to the chats. */
   const resume = async () => {
     const still = sameTurn();
     const kept = keptLogin();
@@ -243,9 +237,8 @@ export default function Mine({
   };
 
   const retryResume = () => {
-    // A fresh start: the library will not swap one key for another, and the key kept on
-    // the device may have changed since the last try. What the last try still has to say
-    // is not for this one.
+    // Start fresh: the library can't swap session keys and the saved one may have changed. Drop
+    // errors from the previous attempt.
     turn.current++;
     void session.current?.close();
     session.current = null;
@@ -257,7 +250,7 @@ export default function Mine({
   const resumeAtStart = useEffectEvent(() => {
     if (step.at === 'resuming') void resume();
   });
-  // Once the screen is up. A screen taken away before then has started nothing.
+  // Runs after mount, so an unmounted screen starts nothing.
   useEffect(() => {
     const soon = setTimeout(() => {
       resumeAtStart();
@@ -278,9 +271,8 @@ export default function Mine({
   };
 
   /**
-   * Our turn first. Another tab may have logged in since this step was shown, and then its
-   * login is taken up: no second code, and nothing written over it. True when that is done
-   * with, or we have moved on meanwhile.
+   * Wait for our turn. If another tab logged in meanwhile, use its login instead of requesting a
+   * code. Returns true if that was handled or we've moved on.
    */
   const takenUp = async (still: () => boolean) => {
     await current().gateway();
@@ -293,10 +285,10 @@ export default function Mine({
     return true;
   };
 
-  /** Shows a QR code and waits for a phone to scan it. Nothing is held while it waits. */
+  /** Shows a QR code and waits for the scan. */
   const scan = async () => {
-    // A phone login whose answer never came may be signed in on the connection that a scan
-    // gives up, so it is ended first.
+    // An unanswered phone login may be signed in on the connection a scan would drop, so end it
+    // first.
     if (session.current?.unsettled) {
       setStep({ at: 'leaving' });
       const left = leave(true);
@@ -310,7 +302,7 @@ export default function Mine({
     };
     setProblem(null);
     setStep({ at: 'scan', link: null, scanned: false, failed: false });
-    // Held while another tab's login is being taken up, so that nothing retries beside it.
+    // Held while taking over another tab's login, so nothing retries alongside.
     setBusy(true);
     try {
       if (await takenUp(still)) return;
@@ -338,9 +330,9 @@ export default function Mine({
   const toPhone = () => {
     turn.current++;
     session.current?.stopScan();
-    // The scan left behind has no say any more, so nothing else would let the buttons go.
+    // The abandoned scan can't release the buttons any more, so do it here.
     setBusy(false);
-    // A wait Telegram asked for still holds the buttons of the phone step.
+    // A flood wait on the phone step still disables its buttons.
     setProblem((now) => (now && now.until > Date.now() ? now : null));
     setStep({ at: 'phone' });
   };
@@ -385,7 +377,7 @@ export default function Mine({
     try {
       const gateway = await current().gateway();
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      // The login doing the reading, so that what it read is kept as its own.
+      // The account doing the reading, so messages are stored under it.
       const login = keptLogin()?.key;
       const account = gateway.myId();
       const known = await recall(account, friend.id, YEAR, timeZone);
@@ -399,8 +391,7 @@ export default function Mine({
         },
         (progress) => {
           if (gone()) return;
-          // A page is a sign of life. A pause longer than the limit still ends a login that
-          // is not kept.
+          // A page counts as activity. A long pause still ends an unsaved login.
           active.current = Date.now();
           setStep({ at: 'reading', friend, progress });
         },
@@ -422,20 +413,20 @@ export default function Mine({
         demo: false,
       };
       current().used();
-      // Once for each fresh count, never for a saved recap opened again.
+      // Once per new count, not when reopening a saved recap.
       if (sharing) sendNumbers(sharedNumbers(stats));
       const saved = keep(recap);
-      // With a kept login and for a saved recap only, and never a chat that deletes itself:
-      // Telegram forbids keeping what is meant to disappear.
+      // Only store for saved logins and saved recaps, and never auto-delete chats: Telegram forbids
+      // keeping content meant to disappear.
       let messagesKept = false;
       if (saved && current().kept && login !== undefined && !read.temporary) {
         const first = stats.firstMessage?.timestamp ?? null;
         const name = recap.friend;
         const chat = { account, friend: friend.id, year: YEAR, name, first, timeZone };
-        // Only while this login is still the one kept.
+        // Only while this login is still the saved one.
         messagesKept = await remember(chat, read.messages, () => keptLogin()?.key === login);
       }
-      // An older copy must not outlast a reading that was not kept in its place.
+      // Don't leave an older copy if this read wasn't stored.
       if (!messagesKept) {
         await forgetMessages((chat) => chat.account === account && chat.friend === friend.id);
       }
@@ -453,18 +444,18 @@ export default function Mine({
     }
   };
 
-  /** Stops a read and goes back to the chats, still logged in. */
+  /** Cancel reading and return to the chat list, still logged in. */
   const stopReading = () => {
     reading.current?.abort();
     setStep({ at: 'picker' });
   };
 
-  /** Ends the login and goes back to the start. */
+  /** Logs out and returns to the start. */
   const cancel = async () => {
     setProblem(null);
     setStep({ at: 'leaving' });
     const left = leave(true);
-    // Unmounting calls leave() again, so Back during the log out ends this turn.
+    // Unmounting calls leave() again, so Back during logout ends this turn.
     const still = sameTurn();
     await left;
     if (still()) onExit();
@@ -475,14 +466,14 @@ export default function Mine({
     forgetLogin();
     void forgetAllMessages();
     forgetWholeLinks();
-    // Another tab may have logged in since this one did: that login is ended too.
+    // If another tab logged in since, end that login too.
     if (stored && !session.current?.holds(stored.key)) {
       onLogout(endKept(loadGateway, stored.key));
     }
     void cancel();
   };
 
-  // Leaving this screen by any road, browser Back included, lets go of the login.
+  // Leaving this screen in any way, including Back, releases the login.
   useEffect(
     () => () => {
       void leave(false);
@@ -490,14 +481,13 @@ export default function Mine({
     [leave],
   );
 
-  // Every step that can leave a login open: a read that has stopped arriving, and a story
-  // being looked at, included.
+  // Any step that could leave a session open, including a stalled read or viewing a story.
   const idling = step.at !== 'leaving' && step.at !== 'stopped';
   useEffect(() => {
     if (!idling) return;
     active.current = Date.now();
-    // By the clock, not one long timer: a phone suspends timers while you are elsewhere.
-    // Only for a login that is not kept: the browser refused it, or it is half made.
+    // Compare clock times instead of one long timer, since phones suspend timers in the background.
+    // Only for unsaved or half-finished logins.
     const check = () => {
       if (!session.current || session.current.kept) return;
       if (Date.now() - active.current >= IDLE_MS) void stop('idle');
@@ -517,13 +507,12 @@ export default function Mine({
     };
   }, [idling, stop]);
 
-  // Closing the tab now could leave a session in the list of devices. A log out already
-  // under way is App's to watch, since this screen may not be there for the end of it.
-  // A password still owed is not yet a session, but it is a login half made.
+  // Warn before closing if it could leave an orphaned session. A logout in progress is tracked by
+  // App, since this screen may be gone. A pending password isn't a session yet, but the login is
+  // half done.
   const owing = step.at === 'password';
   useEffect(() => {
-    // Asked when the tab closes, not when the screen was last drawn: a sign-in that got no
-    // answer stays in doubt on whichever step comes after it.
+    // Checked at close time, because an unanswered sign-in stays uncertain on later steps.
     const warn = (event: BeforeUnloadEvent) => {
       if (owing || session.current?.unsettled) event.preventDefault();
     };
@@ -538,14 +527,14 @@ export default function Mine({
       {t.mine.cancel}
     </button>
   );
-  // Read as drawn: another tab may have logged out.
+  // Read at render time, since another tab may have logged out.
   const kept = keptLogin();
   const logOutButton = (
     <button type="button" className={kept ? 'link' : 'button secondary'} onClick={logOut}>
       {t.mine.logOut}
     </button>
   );
-  // Only worth offering when leaving keeps the login.
+  // Only offered if leaving keeps the login.
   const homeButton = kept && (
     <button type="button" className="button secondary" onClick={onExit}>
       {t.mine.stopped.startOver}
@@ -554,7 +543,7 @@ export default function Mine({
   const trouble = problem && <Trouble key={problem.until} t={t} problem={problem} />;
   const waitUntil = problem?.until ?? 0;
 
-  // Hooks above keep running: the idle timer and the warning on closing the page.
+  // The hooks above keep running (idle timer and close warning).
   if (hidden) return null;
 
   switch (step.at) {
@@ -704,7 +693,7 @@ export default function Mine({
             type="button"
             className="button primary"
             onClick={() => {
-              // Back from the story lands on the list, ready for the next chat.
+              // Back from the story returns to the list.
               setStep({ at: 'picker' });
               onStory(step.recap);
             }}

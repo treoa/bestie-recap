@@ -19,7 +19,7 @@ export function CodeStep({
   sent: SentCode;
   resendAt: number;
   busy: boolean;
-  /** End of a wait Telegram asked for, 0 when there is none. */
+  /** When a flood wait ends, or 0. */
   waitUntil: number;
   expired: boolean;
   onSubmit: (code: string) => void;
@@ -60,7 +60,7 @@ export function CodeStep({
           {busy ? t.mine.working : t.mine.code.submit}
         </button>
       </form>
-      {/* Only ever on a tap: a code that sends itself again would use up attempts. */}
+      {/* Only on tap: resending automatically would use up attempts. */}
       {expired ? (
         <button type="button" className="link" disabled={busy} onClick={onNewCode}>
           {t.mine.code.newCode}

@@ -14,7 +14,7 @@ export default defineConfig(
     '**/test-results/**',
     '**/.wrangler/**',
     '**/playwright-report/**',
-    // Archived mock-up sources, not part of the app.
+    // Old mock-up sources, not part of the app.
     'design/**',
   ]),
   js.configs.recommended,
@@ -28,7 +28,7 @@ export default defineConfig(
     },
   },
   {
-    // core is pure statistics: no network, no storage, no DOM.
+    // core only does statistics, so no network, storage or DOM access.
     files: ['packages/core/src/**'],
     rules: {
       'no-restricted-globals': ['error', ...noNetwork, ...noStorage, 'window', 'document', 'navigator'],
@@ -36,7 +36,7 @@ export default defineConfig(
     },
   },
   {
-    // The web app never logs, and persists only through the files named further down.
+    // The web app never logs. It only stores data through the files listed further down.
     files: ['apps/web/src/**'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: globals.browser },
@@ -47,29 +47,29 @@ export default defineConfig(
     },
   },
   {
-    // The only requests the app makes of its own: the rounded totals of a new recap, and a
-    // locked copy of a recap when someone asks to open it on another device.
+    // The app's own requests: totals for a new recap, and an encrypted copy of a recap when the
+    // user asks for a link.
     files: ['apps/web/src/share/numbers.ts', 'apps/web/src/share/link.ts'],
     rules: {
       'no-restricted-globals': ['error', ...noNetwork.filter((name) => name !== 'fetch'), ...noStorage],
     },
   },
   {
-    // What the app keeps on the device: finished recaps, and the login until it is ended.
+    // Saved recaps and the saved login.
     files: ['apps/web/src/saved.ts', 'apps/web/src/telegram/kept-login.ts'],
     rules: {
       'no-restricted-globals': ['error', ...noNetwork, ...noStorage.filter((name) => name !== 'localStorage')],
     },
   },
   {
-    // The messages read, where a build keeps them.
+    // Saved messages, in builds that keep them.
     files: ['apps/web/src/messages.ts'],
     rules: {
       'no-restricted-globals': ['error', ...noNetwork, ...noStorage.filter((name) => name !== 'indexedDB')],
     },
   },
   {
-    // The server side keeps no logs.
+    // No logging on the server either.
     files: ['apps/web/worker/**'],
     rules: { 'no-console': 'error' },
   },

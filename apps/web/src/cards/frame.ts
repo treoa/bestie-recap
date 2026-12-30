@@ -1,5 +1,5 @@
-// What every page shares: paper, the year and name at the top, the framed poster, the
-// page tag, the two names and the grain over all of it.
+// The layout every page shares: paper, year and name at the top, framed poster, page tag, both
+// names and grain.
 
 import { box, grain } from './art.ts';
 import type { CardContext } from './context.ts';
@@ -13,7 +13,7 @@ export const POSTER = { x: 66, y: 168, width: 948, height: 1536 };
 export const RIGHT = POSTER.x + POSTER.width;
 export const BOTTOM = POSTER.y + POSTER.height;
 
-/** A slanted tag with heavy lettering. `left` is the lower left corner. */
+/** A slanted label with bold text. `left` is its lower left corner. */
 const TAG_LEAN = 22;
 const tagWidth = (label: string) => Math.ceil(estimateWidth(label, 40, WIDE, 2)) + 40;
 
@@ -34,13 +34,13 @@ function tag(left: number, top: number, label: string, fill: string, ink: string
   );
 }
 
-/** The names sit on the paper below the poster, so they may run wider than its contents. */
+/** The names are below the poster, so they can be wider than its content. */
 export const FOOTER_WIDTH = 960;
 const NAME_SPACING = 3;
 
 /**
- * Both names share one line, in lower case. It shrinks first, so that two ordinary full
- * names stay whole. At the smallest size a short name leaves its room to the long one.
+ * Both names on one lower-case line. Shrink first so two normal names fit; at the minimum size a
+ * short name gives its spare room to the long one.
  */
 function footerNames(ctx: CardContext): string {
   const me = ctx.names.me.toLowerCase();
@@ -64,7 +64,7 @@ function footerNames(ctx: CardContext): string {
   });
 }
 
-/** The one character each page is about, set beside its title. */
+/** The kanji shown next to each page's title. */
 const KANJI_OF: Partial<Record<StoryPage, string>> = {
   firstMessage: '初',
   totals: '話',
@@ -81,7 +81,7 @@ const KANJI_OF: Partial<Record<StoryPage, string>> = {
   media: '写',
 };
 
-/** Printed as on an old magazine: one solid ink, its outline set a little off it. */
+/** Printed like an old magazine: a solid colour with a slightly offset outline. */
 function character(page: StoryPage, theme: Theme): string {
   const kanji = KANJI_OF[page];
   if (!kanji) return '';
@@ -94,15 +94,15 @@ function character(page: StoryPage, theme: Theme): string {
   );
 }
 
-/** Down both edges of the paper, as a magazine runs its spine text. */
+/** Text running down both edges, like a magazine spine. */
 function margins(): string {
   const style = { size: 30, fill: BLACK, vertical: true } as const;
   return japanese(28, 240, '二人の一年', style) + japanese(WIDTH - 28, 1300, '今年もありがとう', style);
 }
 
 /**
- * A whole page. With a theme the body is printed on a framed poster; without one it goes
- * straight onto the paper.
+ * Builds a whole page. With a theme the body goes on a framed poster, otherwise straight onto the
+ * paper.
  */
 export function frame(ctx: CardContext, page: StoryPage, theme: Theme | null, body: string): string {
   const { x, y, width, height } = POSTER;
@@ -122,7 +122,7 @@ export function frame(ctx: CardContext, page: StoryPage, theme: Theme | null, bo
     margins(),
     tag(RIGHT - TAG_LEAN - tagWidth(ctx.t.card.brand), 62, ctx.t.card.brand, BLACK, WHITE),
     poster,
-    // The cover opens the story, so it carries no page number.
+    // The cover has no page number.
     number > 1 ? tag(x, 1742, ctx.t.card.page(number), ORANGE, BLACK) : '',
     ctx.demo
       ? text(RIGHT, 1794, ctx.t.card.demoFooter, {
@@ -143,20 +143,20 @@ const FIGURE_WIDTH = 360;
 
 export interface Head {
   title: string;
-  /** The page's number, across from the title. */
+  /** The page's number, opposite the title. */
   figure?: string;
-  /** Under the figure: what it counts, then a date or a name picked out. */
+  /** Under the number: what it counts, then a highlighted date or name. */
   caption?: string;
   note?: string;
 }
 
-/** "./Saturday." with the day's figure across from it, as at the head of a magazine page. */
+/** The heading, e.g. "./Saturday." with the day's number opposite. */
 export function head(theme: Theme, { title, figure, caption, note }: Head): string {
   const baseline = 376;
   const edge = WIDTH - MARGIN;
   const whole = figure ? fitText(figure, FIGURE_WIDTH, 130, 72, WIDE) : null;
   const taken = whole ? estimateWidth(whole.value, whole.size, WIDE) + 32 : 0;
-  // Under the figure when there is one, and otherwise under the title.
+  // Goes under the number if there is one, otherwise under the title.
   const under = (y: number, value: string, weight: number, fill: string) =>
     text(figure ? edge : MARGIN, y, value, {
       size: 40,
@@ -183,12 +183,12 @@ export function head(theme: Theme, { title, figure, caption, note }: Head): stri
         })
       : '',
     caption ? under(436, caption, 400, theme.ink) : '',
-    // Only a ground that gives orange enough contrast may set small text in it.
+    // Only use orange for small text on backgrounds where it has enough contrast.
     note ? under(490, note, 700, theme.name === 'black' ? theme.accent : theme.ink) : '',
   ].join('');
 }
 
-/** Centred text that shrinks to the poster's width. */
+/** Centred text that shrinks to fit the poster. */
 export function line(
   y: number,
   value: string,
@@ -201,14 +201,14 @@ export function line(
   return text(WIDTH / 2, y, value, { size, fill, weight, anchor: 'middle', maxWidth, minSize });
 }
 
-/** A name set large. Past a point a very long one is cut, so it never turns into fine print. */
+/** A large name. Very long names are cut rather than shrunk to tiny text. */
 export function heroName(y: number, value: string, size: number, fill: string): string {
   return line(y, value, size, fill, WIDE, CONTENT_WIDTH, 72);
 }
 
 /**
- * A giant word running up the right edge of the poster and off it. Ornament only:
- * callers pass month names, never anything from the chat.
+ * A huge word running up the right edge and off the card. Decoration only: pass month names, never
+ * anything from the chat.
  */
 export function sideWord(value: string, fill: string): string {
   const x = RIGHT + 34;

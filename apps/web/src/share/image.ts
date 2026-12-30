@@ -1,4 +1,4 @@
-// One SVG string is both what the screen shows and what gets exported.
+// The same SVG string is used on screen and for export.
 
 import { HEIGHT, WIDTH } from '../cards/svg.ts';
 
@@ -16,9 +16,8 @@ export async function svgToPng(svg: string): Promise<Blob> {
     };
     image.src = svgDataUrl(svg);
   });
-  // A card holds pictures of its own, and load only promises that the file parsed.
-  // Not every engine will decode an SVG this way, and it has loaded, so a refusal is
-  // ignored.
+  // The card contains images, and `load` only means the file parsed. Not every engine can decode()
+  // an SVG, but it has loaded, so ignore that failure.
   await image.decode().catch(() => undefined);
 
   const canvas = document.createElement('canvas');
@@ -31,7 +30,7 @@ export async function svgToPng(svg: string): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob(resolve, 'image/png');
   });
-  // iOS keeps canvas memory until the element is collected, and caps the total.
+  // iOS holds canvas memory until the element is garbage collected, and limits the total.
   canvas.width = 0;
   if (!blob) throw new Error('the canvas could not be encoded');
   return blob;
@@ -51,15 +50,15 @@ function download(file: File): void {
   document.body.append(link);
   link.click();
   link.remove();
-  // Revoking at once cancels the download in some browsers.
+  // Revoking the URL immediately cancels the download in some browsers.
   setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 60_000);
 }
 
 /**
- * Must be called straight from the tap, with the file already made: browsers only
- * open the share sheet while the tap is still fresh.
+ * Call directly from the tap handler with the file ready: browsers only allow sharing during a
+ * user gesture.
  */
 export async function shareOrDownload(file: File): Promise<void> {
   if (!canShareFile(file)) {
@@ -67,11 +66,11 @@ export async function shareOrDownload(file: File): Promise<void> {
     return;
   }
   try {
-    // Files only: some targets drop the image when text comes with it.
+    // Share the file only; some apps drop the image if text is included.
     await navigator.share({ files: [file] });
   } catch (error) {
-    // Closing the sheet is a choice (AbortError), and a second tap while it is still
-    // open is refused (InvalidStateError). Neither is a failure to work around.
+    // AbortError means the user closed the sheet, InvalidStateError means it's already open.
+    // Neither needs handling.
     const name = error instanceof DOMException ? error.name : '';
     if (name === 'AbortError' || name === 'InvalidStateError') return;
     download(file);

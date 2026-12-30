@@ -1,15 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Runs against the built site, because the Content-Security-Policy only exists there.
+// Test the built site, since the Content-Security-Policy only exists there.
 const ORIGIN = 'http://127.0.0.1:4317';
-/** The same site built with a stand-in for Telegram, for walking through the login. */
+/** The same build with a fake Telegram client, for testing the login flow. */
 export const FAKE_ORIGIN = 'http://127.0.0.1:4318';
 
 const serve = (outDir: string, port: number, mode = 'production') =>
   `pnpm exec vite build --mode ${mode} --outDir ${outDir} && ` +
   `pnpm exec vite preview --mode ${mode} --outDir ${outDir} --host 127.0.0.1 --port ${port} --strictPort`;
 
-// These win over .env.local: a test must never be built with the real app keys.
+// These override .env.local, so tests are never built with real app keys.
 const DUMMY = {
   VITE_TG_API_ID: '1',
   VITE_TG_API_HASH: '0'.repeat(32),
@@ -30,7 +30,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: ORIGIN,
-    // Far from the demo chat's zone, so a date that leans on the reader's clock shows up.
+    // A time zone far from the demo chat's, to catch dates that depend on the viewer's clock.
     timezoneId: 'America/Los_Angeles',
     locale: 'en-US',
     acceptDownloads: true,

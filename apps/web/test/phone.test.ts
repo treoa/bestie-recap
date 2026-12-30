@@ -4,11 +4,11 @@ import { fullNumber, guessCountry, listCountries } from '../src/screens/mine/pho
 describe('the phone number', () => {
   it.each([
     ['701 234 5678', 'KZ', '+77012345678'],
-    // The national prefix people type at home is not part of the number.
+    // People type the national trunk prefix, which isn't part of the number.
     ['8 (701) 234-56-78', 'KZ', '+77012345678'],
     ['07400 123456', 'GB', '+447400123456'],
     ['+44 7400 123456', 'KZ', '+447400123456'],
-    // Not a number the library knows, so it is passed on for Telegram to judge.
+    // The library doesn't know this number, so pass it to Telegram to judge.
     ['+888 0123 4567', 'KZ', '+88801234567'],
   ] as const)('%s in %s becomes %s', (typed, country, number) => {
     expect(fullNumber(typed, country)).toBe(number);

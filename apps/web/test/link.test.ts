@@ -1,4 +1,4 @@
-// A recap going to another device and back, through the real Worker code and real SQL.
+// A recap to another device and back, using the real Worker code and SQL.
 
 import { computeRecap, type Message, type RecapStats } from '@bestie/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,7 +45,7 @@ describe('a link to another device', () => {
     for (const secret of [key, shared.me, shared.friend, shared.stats.topWord?.word ?? '?']) {
       expect(kept).not.toContain(secret);
     }
-    // The key never reaches the server, in an address or a body.
+    // The key never reaches the server, in a URL or a body.
     expect(asked.join(' ')).not.toContain(key);
   });
 
@@ -106,7 +106,7 @@ describe('a link to another device', () => {
   });
 
   it('has room for a full year', async () => {
-    // Something every day, many words of the longest kind counted, every list full.
+    // Activity every day, many words of maximum length, every list full.
     const words = Array.from({ length: 40 }, (_, i) => `${'ұзақсөзқұрастыру'.repeat(2)}${'abcd'[i % 4] ?? ''}`);
     const messages: Message[] = Array.from({ length: 20_000 }, (_, i) => ({
       id: i,
@@ -142,7 +142,7 @@ describe('a link that carries the messages', () => {
     first: stats.firstMessage?.timestamp ?? null,
     timeZone: options.timeZone,
   };
-  /** Pieces as the server would hand them back. */
+  /** Chunks as the server would return them. */
   const from = (parts: string[]) => (n: number) => Promise.resolve(parts[n] ?? '');
 
   it('brings them back, and counts the recap from them', async () => {
@@ -155,7 +155,7 @@ describe('a link that carries the messages', () => {
       whole,
       kept: { chat, messages },
     });
-    // Without them, the figures the copy was made with, and still known to carry them.
+    // Without the chunks we get the stored figures, and still know the copy has messages.
     expect(await unseal(key, sealed)).toEqual({ recap, whole });
   });
 
@@ -212,7 +212,7 @@ describe('what a link may bring', () => {
     expect(readShared(nothing)).toEqual(nothing);
   });
 
-  // Every figure by name, so that a new one without a check of its own would show here.
+  // List every figure, so a new one without its own check fails here.
   it.each(Object.keys(shared.stats))('is refused with markup for its %s', (figure) => {
     const bad: unknown = figure === 'timeZone' ? 7 : '"/><image href="x"/>';
     const stats = { ...shared.stats, [figure]: bad };

@@ -1,16 +1,17 @@
-// The messages read from a chat, kept on this device so that a recap can be counted again
-// without reading it from Telegram again: for a new kind of figure, or the messages since.
-// They leave it only inside a locked copy somebody asks for (share/link.ts). They are packed
-// and locked with a key the browser will not hand out, so the database holds no readable
-// words; whatever can run as this page can still read them. Log out deletes them, and so
-// does deleting their recap. Lint allows IndexedDB here alone.
+// Messages read from a chat, stored on this device so the recap can be recounted without reading
+// from Telegram again (for new statistics or newer messages).
+//
+// They only leave the device inside an encrypted copy the user asks for (share/link.ts). They're
+// stored compressed and encrypted with a non-extractable key, so the database has no readable text,
+// but any script running on this origin can still read them. Logging out deletes them, as does
+// deleting the recap. Lint only allows IndexedDB in this file.
 
 import { computeRecap, type Message, type RecapStats } from '@bestie/core';
 import { pack, unpack } from './pack.ts';
 
 /**
- * Only a build that says so keeps them: every page at the site's address could use them
- * (README).
+ * Only builds that opt in keep messages, because every page on the same origin could use them (see
+ * README).
  */
 export const keepsMessages: boolean =
   import.meta.env.MODE === 'fake' || import.meta.env.VITE_KEEP_MESSAGES === '1';
@@ -18,15 +19,17 @@ export const keepsMessages: boolean =
 const DATABASE = 'bestie-recap-messages';
 
 export interface Chat {
-  /** The Telegram ids of whose account read it and of who it is with. */
+  /** Telegram ids of the account that read the chat and of the friend. */
   account: number;
   friend: number;
   year: number;
-  /** The friend's first name and the year's first message, which a saved recap also has. */
+  /** The friend's first name and the year's first message, matching the saved recap. */
   name: string;
   first: number | null;
   timeZone: string;
-  /** Came by a link, which anyone can make: never built on by a later reading. */
+  /**
+   * Arrived by a link, which anyone could make, so it's never used as the base for a later read.
+   */
   brought?: boolean;
 }
 
@@ -40,13 +43,13 @@ interface Row extends Chat {
   data: ArrayBuffer;
 }
 
-/** Longer than any write here takes. A database that never answers must not stop a reading. */
+/** Longer than any write should take, so a stuck database can't block a read. */
 const PATIENCE_MS = 15_000;
 
-/** One thing at a time, so that a log out cannot be overtaken by a save begun before it. */
+/** Run operations one at a time, so a logout can't be overtaken by an earlier save. */
 let last: Promise<unknown> = Promise.resolve();
 
-/** A browser that will not store costs only a second reading, so failures are not reported. */
+/** If storage fails the user just has to read the chat again, so errors aren't reported. */
 function inTurn<T>(work: () => Promise<T>, otherwise: T): Promise<T> {
   const next = last.then(
     () =>
@@ -116,8 +119,8 @@ async function open(database: IDBDatabase, { iv, data }: Row): Promise<Message[]
 }
 
 /**
- * Keeps what was read from a chat, newest first, in place of what was kept before, unless
- * `wanted` says no by the time it is ready. True when it is on the device.
+ * Stores a chat's messages (newest first), replacing what was there, unless `wanted` returns false
+ * by the time they're ready. Returns true once saved.
  */
 export function remember(
   chat: Chat,
@@ -137,18 +140,18 @@ export function remember(
         const before = await done(
           chats(database).get([chat.account, chat.friend]) as IDBRequest<Row | undefined>,
         );
-        // A link's copy stands in for one read here only where it goes further. Otherwise
-        // a newer recap saved from it would sit beside older messages, and the next count
-        // would take it back.
+        // Messages from a link only replace ones read here if they're newer. Otherwise a newer
+        // recap saved from the link would sit next to older messages, and the next recount would
+        // undo it.
         if (chat.brought && before && !before.brought) {
           if (before.name !== chat.name) return false;
           const held = await open(database, before);
           if (held && !((messages[0]?.timestamp ?? 0) > (held[0]?.timestamp ?? 0))) return false;
         }
-        // Logged out meanwhile, here or in another tab: nothing more is put on the device.
+        // Logged out in the meantime (here or in another tab), so don't write anything.
         if (!wanted()) return false;
         const store = chats(database, 'readwrite');
-        // Not true until it is committed: a full disk can still undo a request that worked.
+        // Only report success after the commit: a full disk can still fail the transaction.
         const written = new Promise<boolean>((resolve, reject) => {
           store.transaction.oncomplete = () => {
             resolve(true);
@@ -165,8 +168,8 @@ export function remember(
 }
 
 /**
- * What is kept from this chat, newest first. Empty when there is nothing, or it was read in
- * another time zone, where the year began at another hour.
+ * Returns the stored messages for a chat, newest first. Empty if there are none, or they were read
+ * in a different time zone (where the year starts at another hour).
  */
 export function recall(
   account: number,
@@ -189,7 +192,7 @@ export function recall(
 const find = async (database: IDBDatabase, name: string, first: number | null) =>
   (await rows(database)).find((kept) => kept.name === name && kept.first === first);
 
-/** Whether messages for a saved recap are here already. */
+/** Whether messages for a saved recap are already stored. */
 export function holds(name: string, first: number | null): Promise<boolean> {
   if (!keepsMessages) return Promise.resolve(false);
   return inTurn(
@@ -198,7 +201,7 @@ export function holds(name: string, first: number | null): Promise<boolean> {
   );
 }
 
-/** What is kept for a saved recap, to go with a copy of it. Null when there is nothing. */
+/** The stored messages for a saved recap, to include in a link. Null if there are none. */
 export function keptFor(name: string, first: number | null): Promise<Kept | null> {
   if (!keepsMessages) return Promise.resolve(null);
   return inTurn<Kept | null>(
@@ -214,7 +217,7 @@ export function keptFor(name: string, first: number | null): Promise<Kept | null
   );
 }
 
-/** The figures of a saved recap counted afresh, 'none' without messages for it. */
+/** Recounts a saved recap from stored messages. Returns 'none' if there aren't any. */
 export function countAgain(
   name: string,
   first: number | null,
@@ -251,7 +254,7 @@ export function forgetMessages(gone: (chat: Chat) => boolean): Promise<void> {
   );
 }
 
-/** In a build that keeps none too: one before it may have. */
+/** Also runs in builds that don't keep messages, since an earlier build may have. */
 export function forgetAllMessages(): Promise<void> {
   return inTurn(async () => {
     await done(indexedDB.deleteDatabase(DATABASE));

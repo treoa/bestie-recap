@@ -1,4 +1,4 @@
-// "You two": one Japanese word for each, from what each of them does more than the other.
+// "You two": a Japanese word for each person, from what they do more than the other.
 
 import { habits, type Habit, type Sender } from '@bestie/core';
 import { formatters } from '../i18n/format.ts';
@@ -9,7 +9,7 @@ import { need, type Card } from './parts.ts';
 import { CONTENT_WIDTH, MARGIN, text } from './svg.ts';
 import { BLACK, ORANGE, WHITE, themes } from './theme.ts';
 
-/** Where the black half begins. */
+/** Where the black half starts. */
 const SPLIT = 1060;
 
 function person(ctx: CardContext, who: Sender, found: Habit) {

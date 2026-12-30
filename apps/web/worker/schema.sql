@@ -1,4 +1,4 @@
--- Rounded totals: one row for each newly counted recap.
+-- Rounded totals, one row per new recap.
 CREATE TABLE IF NOT EXISTS totals (
   month TEXT NOT NULL,
   year INTEGER NOT NULL,
@@ -22,20 +22,20 @@ CREATE TABLE IF NOT EXISTS totals (
   busiestMonth INTEGER
 );
 CREATE INDEX IF NOT EXISTS totals_month ON totals (month);
--- Posts received each month, which caps how many rows one can add, and under 'pieces' the
--- pieces that all copies have announced.
+-- Requests per month, used to cap inserts. The 'pieces' key holds the total number of
+-- message chunks reserved by all copies.
 CREATE TABLE IF NOT EXISTS months (month TEXT PRIMARY KEY, posts INTEGER NOT NULL);
--- A recap someone asked to open on another device, locked with a key this server never sees.
--- `eraser` is a hash of what proves the right to delete it.
+-- Encrypted recaps for opening on another device; the server never has the key.
+-- `eraser` is a hash of the secret needed to delete the row.
 CREATE TABLE IF NOT EXISTS recaps (
   id TEXT PRIMARY KEY,
   month TEXT NOT NULL,
   sealed TEXT NOT NULL,
   eraser TEXT NOT NULL,
-  -- How many pieces of messages go with it.
+  -- Number of message chunks.
   pieces INTEGER NOT NULL DEFAULT 0
 );
--- Those pieces, locked with the same key.
+-- The message chunks, encrypted with the same key.
 CREATE TABLE IF NOT EXISTS parts (
   id TEXT NOT NULL,
   n INTEGER NOT NULL,

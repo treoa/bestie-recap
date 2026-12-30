@@ -1,9 +1,9 @@
-// What the screens need from Telegram, and nothing more. mtcute.ts is the real one, fake.ts
-// stands in for it in tests. Every method only reads, apart from signing in and out.
+// Everything the UI needs from Telegram. mtcute.ts is the real implementation, fake.ts is for
+// tests. Apart from signing in and out, nothing writes to the account.
 
 import type { Message } from '@bestie/core';
 
-/** Where the login code went. */
+/** Where the login code was sent. */
 export type CodeRoute =
   | 'app'
   | 'sms'
@@ -17,35 +17,35 @@ export type CodeRoute =
 
 export interface SentCode {
   route: CodeRoute;
-  /** Where a resend would go, null when none is offered. */
+  /** Where a resend would go, or null if not offered. */
   next: CodeRoute | null;
-  /** Seconds before a resend is allowed. */
+  /** Seconds until resend is allowed. */
   wait: number;
 }
 
 export interface Friend {
   id: number;
-  /** As saved in the user's contacts. */
+  /** Name as saved in the user's contacts. */
   name: string;
   firstName: string;
-  /** Without the @. Tells namesakes apart. */
+  /** Without the @. Helps tell people with the same name apart. */
   username: string | null;
 }
 
-/** One step of the listing: whom it added, and how far it has got. */
+/** One batch of the chat list: the people added and the progress so far. */
 export interface Listing {
   friends: Friend[];
-  /** Chats looked at so far, of every kind. */
+  /** Chats checked so far, of any type. */
   checked: number;
-  /** People left out so far because their chat holds nothing but "joined Telegram". */
+  /** People skipped so far because the chat only has "joined Telegram". */
   joinedOnly: number;
-  /** Chats so far that the library could not make sense of, and were skipped. */
+  /** Chats skipped so far because the library couldn't parse them. */
   unreadable: number;
 }
 
 export interface SearchResult {
   friends: Friend[];
-  /** Set when part of the search failed, so someone may be missing. */
+  /** Set if part of the search failed, so results may be incomplete. */
   problem: GatewayError | null;
 }
 
@@ -55,11 +55,11 @@ export interface Cursor {
 }
 
 export interface HistoryPage {
-  /** Newest first. Service messages other than calls are already left out. */
+  /** Newest first. Service messages other than calls are already removed. */
   messages: Message[];
-  /** Pass back for the next older page, null when there is none. */
+  /** Cursor for the next older page, or null at the end. */
   next: Cursor | null;
-  /** Some of them are set to delete themselves. */
+  /** Some messages in this page are set to auto-delete. */
   temporary?: boolean;
 }
 
@@ -81,9 +81,9 @@ export type Failure =
 
 export class GatewayError extends Error {
   readonly failure: Failure;
-  /** For 'flood': how long Telegram asked for, 0 when it did not say. */
+  /** For 'flood': the wait Telegram asked for, or 0 if it didn't say. */
   readonly seconds: number;
-  /** Telegram's error name, shown for failures we have no sentence for. */
+  /** Telegram's error name, shown for errors we don't have a message for. */
   readonly code: string;
 
   constructor(failure: Failure, detail: { seconds?: number; code?: string } = {}) {
@@ -95,23 +95,23 @@ export class GatewayError extends Error {
   }
 }
 
-/** Which reading a pause holds up: the list of chats, or the chosen one. */
+/** Which operation is waiting: listing chats or reading one. */
 export type Reading = 'chats' | 'history';
 
 export type PauseListeners = Record<Reading, (seconds: number) => void>;
 
-/** What a login by scanned code tells the screen as it goes. */
+/** Progress events for a QR login. */
 export interface ScanEvents {
-  /** A link to draw as a QR code. A new one comes each time the last runs out. */
+  /** A URL to show as a QR code. A new one arrives when the old one expires. */
   onCode: (link: string) => void;
-  /** A phone has scanned it, and the login is being finished. */
+  /** The code was scanned and login is finishing. */
   onScanned: () => void;
 }
 
 export interface Gateway {
   /**
-   * Logs in without a number or a code: a phone that is already in scans a QR code. Waits
-   * for that until `signal` aborts.
+   * QR login: an already logged-in phone scans the code, no number or SMS code needed. Waits until
+   * `signal` aborts.
    */
   scanIn(events: ScanEvents, signal: AbortSignal): Promise<'password' | 'signed-in'>;
   sendCode(phone: string): Promise<SentCode | 'password' | 'signed-in'>;
@@ -119,30 +119,30 @@ export interface Gateway {
   signIn(code: string): Promise<'password' | 'signed-in'>;
   passwordHint(): Promise<string | null>;
   checkPassword(password: string): Promise<void>;
-  /** The login as text that importLogin() takes. It is a key to the whole account. */
+  /** The session as a string that importLogin() accepts. It gives full access to the account. */
   exportLogin(): Promise<string>;
-  /** Takes up a login exported earlier. Nothing is sent. */
+  /** Loads a previously exported session. Sends nothing. */
   importLogin(key: string): Promise<void>;
-  /** Asks Telegram whose login this is, which fails when it has been ended. */
+  /** Asks Telegram who this session belongs to. Fails if it was revoked. */
   checkLogin(): Promise<void>;
   /** The signed-in user's first name. */
   myName(): string;
-  /** The account's number, known once signed in or checked. */
+  /** The account id, available after sign-in or a check. */
   myId(): number;
   /**
-   * People with a private chat that has messages since `since`, in batches: the main list
-   * newest first, then the archive.
+   * Yields people with a private chat that has messages since `since`, in batches: main chat list
+   * first (newest first), then the archive.
    */
   friends(since: number): AsyncIterable<Listing>;
-  /** Those Telegram rates as the ones you message most, best first. Empty if it keeps no rating. */
+  /** Telegram's "frequent contacts" ranking, best first. Empty if it's turned off. */
   frequent(): Promise<Friend[]>;
   /**
-   * People among your contacts and chats whose name or username matches. Fails outright
-   * only when the session is gone: anything else comes back as `problem`.
+   * Searches contacts and chats by name or username. Only fails if the session is gone; other
+   * errors are returned in `problem`.
    */
   search(query: string): Promise<SearchResult>;
   history(friendId: number, cursor: Cursor | null): Promise<HistoryPage>;
-  /** Called with the seconds whenever that reading pauses for Telegram, then resumes. */
+  /** Called with the number of seconds whenever reading pauses for a flood wait. */
   onPause(during: Reading, listener: (seconds: number) => void): void;
   logOut(): Promise<void>;
   destroy(): Promise<void>;

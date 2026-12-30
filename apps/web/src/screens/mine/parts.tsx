@@ -3,17 +3,17 @@ import type { Dictionary } from '../../i18n/dictionary.ts';
 import type { Failure } from '../../telegram/gateway.ts';
 import { useFocusOnMount } from '../useFocusOnMount.ts';
 
-/** What went wrong last, shown until the next attempt. */
+/** Last error, shown until the next attempt. */
 export interface Problem {
   failure: Failure;
   code: string;
-  /** When Telegram's wait ends, 0 when there is none. */
+  /** When a flood wait ends, or 0. */
   until: number;
-  /** Set when the chosen chat turned out to have nothing from the year. */
+  /** The chosen chat turned out to have nothing from this year. */
   emptyChat?: string;
 }
 
-/** Seconds left until `until`, counting down on screen. 0 once it has passed. */
+/** Seconds left until `until`, updating on screen. 0 once passed. */
 export function useSecondsLeft(until: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -51,7 +51,7 @@ export function Trouble({ t, problem }: { t: Dictionary; problem: Problem }) {
   );
 }
 
-/** One screen of the flow. Give it a key per step, so the heading takes focus each time. */
+/** One screen of the flow. Key it per step so the heading gets focus each time. */
 export function Frame({
   t,
   title,

@@ -18,7 +18,7 @@ import { forgetLogin, keptLogin, unused } from './telegram/kept-login.ts';
 import { loadGateway } from './telegram/load.ts';
 import { endKept, type Farewell } from './telegram/session.ts';
 
-// Loaded on demand: the demo needs none of the login code.
+// Loaded lazily, since the demo doesn't need the login code.
 const Mine = lazy(() => import('./screens/mine/Mine.tsx'));
 
 type Screen =
@@ -35,13 +35,13 @@ type Screen =
 const REAL_NAME: NameChoice = { mode: 'real', nickname: '' };
 
 /**
- * How far past the intro the current history entry is. One step is a screen of its own
- * (or the demo), two is a story opened from such a screen, so Back returns to it.
+ * History depth above the intro: 1 is a screen (or the demo), 2 is a story opened from a screen,
+ * so Back returns there.
  */
 const depth = () => (history.state as { depth?: number } | null)?.depth ?? 0;
 
-// All state lives here, in memory. A reload forgets it; the login (telegram/kept-login.ts)
-// and finished recaps of real chats (saved.ts) are also kept on the device.
+// All UI state is kept here in memory and lost on reload. The login (telegram/kept-login.ts) and
+// finished recaps (saved.ts) are also stored on the device.
 export function App() {
   const [screen, setScreen] = useState<Screen>('intro');
   const [recap, setRecap] = useState<Recap | null>(null);
@@ -50,37 +50,42 @@ export function App() {
   const [choice, setChoice] = useState(REAL_NAME);
   const [showWords, setShowWords] = useState(false);
   const [showAnswers, setShowAnswers] = useState(false);
-  /** The login flow stays mounted behind a story, so that the list of chats is still there. */
+  /** Keep the login flow mounted behind a story, so the chat list is still there afterwards. */
   const [mineOpen, setMineOpen] = useState(false);
   const [stuck, setStuck] = useState(false);
-  /** Log outs not finished yet. Back can leave the login screen while one is running. */
+  /**
+   * Number of logouts still running. The user can leave the login screen with Back while one is in
+   * progress.
+   */
   const [loggingOut, setLoggingOut] = useState(0);
-  /** A story read with a login not since ended: what the end screen may say depends on it. */
+  /**
+   * True while the story was read with a login that hasn't ended. The end screen text depends on
+   * it.
+   */
   const [loggedIn, setLoggedIn] = useState(false);
-  /** The link this page was opened with, or was just given, without its '#'. */
+  /** The link the page was opened with, or given later, without the '#'. */
   const [link, setLink] = useState('');
-  /** Set once what the page was opened with has been looked at. */
+  /** Set once we've checked what the page was opened with. */
   const looked = useRef(false);
-  /** The screen one step past the intro. */
+  /** The screen one step above the intro. */
   const base = useRef<Screen>('intro');
-  /** Set while a story of a real chat is in hand, two steps past the intro. */
+  /** Set while a real chat's story is open, two steps above the intro. */
   const hasStory = useRef(false);
-  /** Set from asking the browser to step back until it has. */
+  /** Set while waiting for a history.back() to happen. */
   const moving = useRef(false);
-  /** The intro was asked for while the browser was still on its way somewhere short of it. */
+  /** The user asked for the intro while the browser was still navigating to an earlier step. */
   const homeward = useRef(false);
 
   const showIntro = useCallback(() => {
-    // A recap of a real chat leaves the page's memory with the visit to it.
+    // Drop a real chat's recap from memory when leaving it.
     setRecap((kept) => (kept?.demo ? kept : null));
     hasStory.current = false;
-    // Unmounting the login flow ends a login that is not kept on the device.
+    // Unmounting the login flow ends any login that isn't saved.
     setMineOpen(false);
     setScreen('intro');
   }, []);
 
-  // The browser steps back some time after it is asked. Asking again before then could step
-  // past the intro and off the site.
+  // history.back() is asynchronous. Calling it twice could go past the intro and leave the site.
   const stepBack = useCallback(
     (steps: number) => {
       if (steps <= 0) showIntro();
@@ -96,8 +101,8 @@ export function App() {
     const given = () => {
       if (!isLink(location.hash)) return;
       const arrived = location.hash.slice(1);
-      // Out of the address bar, so that it is not copied by accident. The browser's own
-      // history may still hold the address it arrived with.
+      // Remove the link from the address bar so it isn't copied by accident. It may still be in
+      // browser history.
       history.replaceState(null, '', location.pathname + location.search);
       history.pushState({ depth: 1 }, '');
       base.current = 'opening';
@@ -106,7 +111,7 @@ export function App() {
     };
     if (!looked.current) {
       looked.current = true;
-      // A reload keeps the history entry's state but none of ours.
+      // A reload keeps history.state but none of our React state.
       if (depth() > 0) history.replaceState(null, '');
       given();
     }
@@ -121,12 +126,12 @@ export function App() {
         if (base.current === 'mine') setMineOpen(true);
         setScreen(base.current);
       } else if (hasStory.current) setScreen('story');
-      // Forward to a story since forgotten: step back again, so that the intro is never
-      // drawn over a login flow that is still there, with no way to log out of it.
+      // Forward to a story we no longer have: go back, so we never show the intro on top of a login
+      // flow that's still mounted, with no way to log out.
       else stepBack(1);
     };
     window.addEventListener('popstate', moved);
-    // A link pasted over an open page changes only the part after '#'.
+    // Pasting a link into an open page only changes the hash.
     window.addEventListener('hashchange', given);
     return () => {
       window.removeEventListener('popstate', moved);
@@ -146,7 +151,7 @@ export function App() {
   };
 
   const home = () => {
-    // A step already under way may be a shorter one, so the rest of the way follows it.
+    // A navigation already in progress may be shorter, so go the rest of the way afterwards.
     if (moving.current) homeward.current = true;
     else stepBack(depth());
   };
@@ -158,12 +163,12 @@ export function App() {
     setChoice(REAL_NAME);
     setShowWords(false);
     setShowAnswers(false);
-    // The demo sits right past the intro. A story of a real chat sits past its own screen.
+    // The demo sits directly above the intro. A real chat's story sits above its screen.
     if (from === 'demo') enter('story');
     else {
       hasStory.current = true;
       if (from === 'login') setLoggedIn(true);
-      // Back from a linked story goes to the list it is now in, if it was saved.
+      // Back from a story opened by link goes to the saved list, if it was saved.
       if (from === 'link') base.current = of.kept ? 'saved' : 'opening';
       if (depth() < 2) history.pushState({ depth: 2 }, '');
       setScreen('story');
@@ -174,7 +179,7 @@ export function App() {
     try {
       openStory(recap?.demo ? recap : buildDemoRecap(), 'demo');
     } catch {
-      // Nothing is logged: in real mode an error could carry chat content.
+      // Don't log errors here, they could contain chat content.
       setScreen('failed');
     }
   };
@@ -199,15 +204,15 @@ export function App() {
     };
   }, [loggingOut]);
 
-  /** Log out asked for from outside the login screens. */
+  /** Logout requested from outside the login screens. */
   const logOut = () => {
     const kept = keptLogin();
     forgetLogin();
     forgetWholeLinks();
     void forgetAllMessages();
     setLoggedIn(false);
-    // Login screens that are open end their own login as they go, its key being off the
-    // device now. Otherwise it is ended from here.
+    // Open login screens log themselves out, since the key is already gone from the device.
+    // Otherwise we do it here.
     setMineOpen(false);
     if (kept && !mineOpen) watchLogout(endKept(loadGateway, kept.key));
   };
@@ -217,8 +222,8 @@ export function App() {
     home();
   };
 
-  // What an earlier build saved is counted again from the kept messages. After the first
-  // paint: a slow or stuck database must not hold up the page.
+  // Recount recaps saved by older builds using the stored messages. Runs after first paint so a
+  // slow database doesn't block the page.
   const [, setRecounted] = useState(0);
   useEffect(() => {
     if (!keepsMessages) return;
@@ -227,12 +232,12 @@ export function App() {
     });
   }, []);
 
-  // A login left unused is ended the next time the site is opened.
+  // An unused login is ended the next time the site is opened.
   useEffect(() => {
     const soon = setTimeout(() => {
       const kept = keptLogin();
       if (!kept || !unused(kept)) return;
-      // The login alone: what was read stays with its recaps, for when they are back.
+      // Only the login ends. The stored messages stay with their recaps.
       forgetLogin();
       watchLogout(endKept(loadGateway, kept.key));
     }, 0);
@@ -241,7 +246,7 @@ export function App() {
     };
   }, [watchLogout]);
 
-  // Another tab may log in or out: what the screens say of it is then read again.
+  // Another tab may have logged in or out, so refresh what we show.
   const [, setSeenElsewhere] = useState(0);
   useEffect(() => {
     const changed = () => {
@@ -276,8 +281,8 @@ export function App() {
     />
   );
 
-  // For a part that could not be drawn or fetched. A login must not be lost from sight here:
-  // a reload drops one that is not kept without logging out, so then only that is offered.
+  // Fallback when part of the app fails to load or render. An unsaved login would be lost on reload
+  // without being logged out, so in that case we only offer logout.
   const broken = (open: boolean) => (
     <main className="page">
       <p role="alert">{t.broken}</p>
@@ -414,7 +419,7 @@ export function App() {
   return (
     <>
       {mineOpen && (
-        // The login code is fetched when first asked for, which a newer deploy can break.
+        // The login code is loaded on demand, which can fail after a new deploy.
         <Safe fallback={screen === 'mine' ? broken(false) : null}>
           <Suspense
             fallback={screen === 'mine' ? <main className="page">{t.mine.working}</main> : null}
@@ -424,8 +429,7 @@ export function App() {
               hidden={screen !== 'mine'}
               onExit={home}
               onImport={() => {
-                // Closing the flow logs out, should a sign-in that got no answer have
-                // gone through.
+                // Closing the flow logs out, in case an unanswered sign-in actually succeeded.
                 setMineOpen(false);
                 enter('import');
               }}

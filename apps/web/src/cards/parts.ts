@@ -1,4 +1,4 @@
-// Pieces used by more than one card.
+// Pieces shared by several cards.
 
 import { CONTENT_WIDTH, MARGIN, WIDTH, estimateWidth, round, text } from './svg.ts';
 import type { CardContext } from './context.ts';
@@ -7,11 +7,11 @@ import { formatters } from '../i18n/format.ts';
 
 export interface Card {
   svg: (ctx: CardContext) => string;
-  /** Says what the picture says, from the same values, so it can never reveal more. */
+  /** Alt text built from the same values as the picture, so it can't reveal more. */
   alt: (ctx: CardContext) => string;
 }
 
-/** Stats are nullable; availableCards() is what promises a card has its data. */
+/** Stats can be null. availableCards() guarantees a card's data is there. */
 export function need<T>(value: T | null, what: string): T {
   if (value === null) throw new Error(`card drawn without ${what}`);
   return value;
@@ -28,7 +28,7 @@ export function shares(ctx: CardContext, me: number, friend: number) {
   };
 }
 
-/** One whole split between the two people. A part of zero draws nothing. */
+/** A bar split between the two people. A zero share draws nothing. */
 export function splitBar(
   ctx: CardContext,
   theme: Theme,
@@ -41,7 +41,7 @@ export function splitBar(
   const total = me + friend;
   if (total === 0) return '';
   const room = CONTENT_WIDTH - gap;
-  // Someone who wrote a handful of messages against thousands still gets a visible sliver.
+  // Minimum width, so someone with very few messages still shows up.
   const sliver = 24;
   const exact = (room * me) / total;
   const meWidth = round(
@@ -71,7 +71,7 @@ export function splitBar(
   );
 }
 
-/** A legend row: colour swatch, name, and the value at the far edge. */
+/** Legend row: colour swatch, name and value on the right. */
 export function legendRow(
   theme: Theme,
   y: number,
@@ -79,7 +79,7 @@ export function legendRow(
   name: string,
   value: string,
 ): string {
-  // The name gets whatever the figure leaves.
+  // The name gets whatever space the value leaves.
   const room = CONTENT_WIDTH - 74 - Math.min(250, estimateWidth(value, 56, 900)) - 32;
   return [
     `<rect x="${MARGIN}" y="${y - 44}" width="48" height="48" fill="${color}"/>`,

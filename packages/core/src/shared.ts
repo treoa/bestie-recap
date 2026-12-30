@@ -1,13 +1,15 @@
-// The only figures that go to anyone but Telegram in a readable form: a deployed copy sends
-// them for each newly counted recap, and says so. (A whole recap goes only locked, on request:
-// apps/web/src/share/link.ts.) They are for the pair and rounded, with no name. That does not make
-// a row untraceable: whoever holds the table and a pair's exact card figures can find it,
-// so nothing shown to the user may call these anonymous.
+// These are the only figures the server can read. A deployed build sends them for each new recap
+// and tells the user. (Full recaps are only uploaded encrypted, on request: see
+// apps/web/src/share/link.ts.)
+//
+// The values are per pair, rounded and without names, but that doesn't make them anonymous: someone
+// with the table and a pair's exact card numbers could find their row. Never describe them as
+// anonymous in the UI.
 
 import { MIN } from './cards.ts';
 import type { PerPerson, RecapStats } from './types.ts';
 
-/** Every field there is, with the largest value the server accepts for it. */
+/** All shared fields, with the maximum value the server accepts for each. */
 export const SHARED_LIMITS = {
   year: 2100,
   messages: 10_000_000,
@@ -25,7 +27,7 @@ export const SHARED_LIMITS = {
   laughs: 10_000_000,
   shouts: 10_000_000,
   questions: 10_000_000,
-  // Which hour (0 to 23), weekday (0 is Monday) and month (1 to 12) had the most.
+  // Busiest hour (0-23), weekday (0 = Monday) and month (1-12).
   busiestHour: 23,
   busiestWeekday: 6,
   busiestMonth: 12,
@@ -34,21 +36,21 @@ export const SHARED_LIMITS = {
 export type SharedField = keyof typeof SHARED_LIMITS;
 export const SHARED_FIELDS = Object.keys(SHARED_LIMITS) as SharedField[];
 
-/** Null when there is nothing to say: no reply to time, or no message at all. */
+/** These are null when there's nothing to report (no replies or no messages). */
 const MAY_BE_NULL = ['replySeconds', 'busiestHour', 'busiestWeekday', 'busiestMonth'] as const;
 type Unknown = (typeof MAY_BE_NULL)[number];
 
-// replySeconds is halfway between the two typical replies, so that it is neither person's.
+// replySeconds is the midpoint of the two median reply times, so it doesn't reveal either one.
 export type SharedNumbers = Record<Exclude<SharedField, Unknown>, number> &
   Record<Unknown, number | null>;
 
-/** Down to two significant figures, and never finer than ten. */
+/** Rounds down to two significant figures, and never finer than tens. */
 function rounded(value: number): number {
   const step = Math.max(10, 10 ** (Math.floor(Math.log10(Math.max(1, value))) - 1));
   return Math.floor(value / step) * step;
 }
 
-/** Which bucket has the most, counting from `first`; null when all are empty. */
+/** Index of the largest bucket, offset by `first`. Null if all are empty. */
 function peak(buckets: number[], first = 0): number | null {
   const most = Math.max(...buckets);
   return most > 0 ? buckets.indexOf(most) + first : null;
@@ -57,7 +59,7 @@ function peak(buckets: number[], first = 0): number | null {
 export function sharedNumbers(stats: RecapStats): SharedNumbers {
   const both = ({ me, friend }: PerPerson<number>) => rounded(me + friend);
   const { me, friend } = stats.replyTime;
-  // The same evidence the reply time card asks of each of them.
+  // Same minimum as the reply time card.
   const timed = me && friend && Math.min(me.samples, friend.samples) >= MIN.replySamplesEach;
   return {
     year: Number(stats.period.from.slice(0, 4)),
@@ -82,7 +84,9 @@ export function sharedNumbers(stats: RecapStats): SharedNumbers {
   };
 }
 
-/** Exactly the fields above, whole and in range, or null. For the server, which trusts nobody. */
+/**
+ * Server-side validation: returns the figures only if all fields are present, whole and in range.
+ */
 export function readSharedNumbers(value: unknown): SharedNumbers | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const given = value as Record<string, unknown>;

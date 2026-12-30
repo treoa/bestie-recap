@@ -3,10 +3,10 @@ import type { Dictionary } from '../../i18n/dictionary.ts';
 import type { Progress } from '../../telegram/read-year.ts';
 import { useSecondsLeft, waitText } from './parts.tsx';
 
-/** Silence this long with no pause announced is worth mentioning. */
+/** Mention it if nothing arrives for this long without a known wait. */
 const SLOW_AFTER_MS = 20_000;
 
-/** Remounted by its key on every page read, which restarts the clock. */
+/** Keyed per page so the timer restarts. */
 function SlowNote({ t }: { t: Dictionary }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -37,7 +37,7 @@ export function ReadingStep({ t, progress }: { t: Dictionary; progress: Progress
   );
   return (
     <>
-      {/* December fills first: the chat is read from the newest message back. */}
+      {/* December fills first, since reading goes newest to oldest. */}
       <div className="months" aria-hidden="true">
         {Array.from({ length: 12 }, (_, i) => (
           <span key={i} className={progress.read > 0 && i + 1 >= progress.month ? 'done' : ''} />

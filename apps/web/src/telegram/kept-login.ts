@@ -1,15 +1,15 @@
-// The login kept in this browser, so that the next recap needs no code. The key is the whole
-// account: whoever has it is logged in. It holds the account's number and first name and no
-// contacts or chats. Only this file touches it.
+// The login saved in this browser so the next recap doesn't need a code. The key gives full access
+// to the account. We store the account id and first name, no contacts or chats. Only this file
+// touches it.
 
 const NAME = 'bestie-recap-login';
 
-/** A login not used for this long is ended the next time the site is opened. */
+/** A login unused this long is ended on the next visit. */
 export const UNUSED_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface KeptLogin {
   key: string;
-  /** The first name on the account, so that a screen can say whose it is. */
+  /** Account's first name, so the UI can show whose login it is. */
   name: string;
   usedAt: number;
 }
@@ -25,7 +25,10 @@ export function keptLogin(): KeptLogin | null {
   }
 }
 
-/** False when the browser refuses, and the login then lasts only as long as the page. */
+/**
+ * False if the browser refused to store it, in which case the login only lasts while the page is
+ * open.
+ */
 export function keepLogin(key: string, name: string): boolean {
   try {
     localStorage.setItem(NAME, JSON.stringify({ key, name, usedAt: Date.now() }));
@@ -35,13 +38,13 @@ export function keepLogin(key: string, name: string): boolean {
   }
 }
 
-/** With a key, only if that is the one kept: another tab may have logged in since. */
+/** If a key is given, only delete if it matches, since another tab may have logged in again. */
 export function forgetLogin(key?: string): void {
   try {
     if (key !== undefined && keptLogin()?.key !== key) return;
     localStorage.removeItem(NAME);
   } catch {
-    // Storage is closed to us, so nothing was kept either.
+    // Storage is blocked, so nothing was saved either.
   }
 }
 

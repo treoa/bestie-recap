@@ -2,13 +2,13 @@ import type { CoverWordId, DuelId, HabitId } from '@bestie/core';
 import type { ImportProblem } from '../telegram/export-file.ts';
 import type { CodeRoute, Failure } from '../telegram/gateway.ts';
 
-// The shape every language has to fill. Sentences with a name or a number are functions,
-// not templates, so a language can reorder words or avoid gendered verb forms.
+// What every language has to provide. Sentences with a name or number are functions, so each
+// language can reorder words or avoid gendered verbs.
 //
-// Where a function takes a `count`, it returns only the noun phrase that goes beside the
-// already formatted number, so cards can set the number in large type.
+// A function that takes `count` returns only the noun phrase next to the formatted number, so cards
+// can show the number large.
 
-/** One entry per CLDR category the language uses. "other" is the fallback. */
+/** One entry per CLDR plural category the language uses. "other" is the fallback. */
 export type Plural = Partial<Record<Intl.LDMLPluralRule, string>> & { other: string };
 
 export function plural(locale: string, count: number, forms: Plural): string {
@@ -16,11 +16,11 @@ export function plural(locale: string, count: number, forms: Plural): string {
 }
 
 export interface Dictionary {
-  /** BCP 47 tag, drives numbers and dates. */
+  /** BCP 47 tag, used for numbers and dates. */
   locale: string;
   appName: string;
   notice: string;
-  /** Stands in for the friend's name when it is hidden. */
+  /** Shown instead of the friend's name when it's hidden. */
   hiddenName: string;
 
   intro: {
@@ -31,9 +31,9 @@ export interface Dictionary {
     privacy: {
       chat: string;
       chatLinked: string;
-      /** In a copy of the site with no server behind it. */
+      /** For builds without a server. */
       noServer: string;
-      /** In one that keeps rounded totals. */
+      /** For builds that save rounded totals. */
       totals: string;
       logout: string;
       saved: string;
@@ -43,7 +43,7 @@ export interface Dictionary {
     makeMine: string;
     myRecaps: (count: number) => string;
   };
-  /** Said after a fresh count. */
+  /** Shown after a new count. */
   kept: {
     saved: string;
     savedWithMessages: string;
@@ -51,7 +51,7 @@ export interface Dictionary {
     sent: string;
     sentDetail: string;
   };
-  /** A recap from a chat export file, without logging in. */
+  /** Recap from a chat export file, without logging in. */
   importFile: {
     title: string;
     lead: string;
@@ -64,18 +64,18 @@ export interface Dictionary {
   savedList: {
     title: string;
     note: string;
-    /** Shown when a saved entry is spoiled past opening. */
+    /** Shown when a saved entry is too broken to open. */
     broken: string;
     empty: string;
     entry: (names: string, messages: string, date: string) => string;
     remove: string;
     removeOne: (names: string) => string;
     removeAll: string;
-    /** Said when some entry has a copy online. */
+    /** Shown when any entry has an online copy. */
     online: string;
     stillOnline: string;
   };
-  /** A locked copy of a recap, to open on another device. */
+  /** An encrypted copy of a recap, for opening on another device. */
   other: {
     button: string;
     note: string;
@@ -100,7 +100,7 @@ export interface Dictionary {
     refused: string;
     unkept: string;
   };
-  /** A recap arriving by link. */
+  /** Opening a recap from a link. */
   opening: {
     title: string;
     working: string;
@@ -187,7 +187,7 @@ export interface Dictionary {
     reading: {
       title: (name: string) => string;
       month: (month: string) => string;
-      /** The whole sentence, since the noun follows the number. */
+      /** A whole sentence, because the noun follows the number. */
       count: (count: number, formatted: string) => string;
       paused: (time: string) => string;
       slow: string;
@@ -202,7 +202,7 @@ export interface Dictionary {
       show: string;
       another: string;
     };
-    /** Shown whenever we could not end the session ourselves. */
+    /** Shown whenever we couldn't log out ourselves. */
     loggingOut: string;
     logoutFailed: string;
     failure: Record<Failure, string>;
@@ -216,7 +216,7 @@ export interface Dictionary {
       loggedOut: string;
       startOver: string;
     };
-    /** When the saved contact has no name to show. */
+    /** For contacts without a name. */
     you: string;
   };
   story: {
@@ -253,7 +253,7 @@ export interface Dictionary {
     again: string;
     home: string;
   };
-  /** The last screen after a recap of a real chat. */
+  /** Final screen after a real chat's recap. */
   endMine: {
     title: string;
     lead: string;
@@ -270,7 +270,7 @@ export interface Dictionary {
       sent: string;
     };
     images: string;
-    /** To where the story was opened from. */
+    /** Back to where the story was opened from. */
     back: { login: string; file: string; saved: string; link: string };
   };
   framed: string;
@@ -289,17 +289,17 @@ export interface Dictionary {
     demoFooter: string;
     names: (me: string, friend: string) => string;
     share: (name: string, count: string, percent: string) => string;
-    /** The tag at the foot of each page. */
+    /** Page tag at the bottom. */
     page: (n: number) => string;
 
     cover: {
       greeting: string;
-      /** Set in giant bent lettering; `yy` is the year's last two digits. */
+      /** Drawn in the big warped lettering; `yy` is the last two digits of the year. */
       title: (yy: string) => string;
       oneWord: [string, string];
-      /** Romanised Japanese: the syllables set large, the word, and what it means. */
+      /** Romanised Japanese: the syllables shown large, the word and its meaning. */
       words: Record<CoverWordId, { parts: [string, string]; name: string; meaning: string }>;
-      /** The figure that earned the word, then what it counts. */
+      /** The number behind the word and what it counts. */
       facts: Record<CoverWordId, (value: string, count: number) => [string, string]>;
       thanks: (year: string) => [string, string];
       alt: (year: string, me: string, friend: string, word: string, meaning: string) => string;
@@ -379,7 +379,7 @@ export interface Dictionary {
     habits: {
       title: string;
       subtitle: string;
-      /** One Japanese word each, what it means, and the figure behind it. */
+      /** A Japanese word for each person, its meaning and the number behind it. */
       items: Record<HabitId, { word: string; meaning: string; reason: (value: string) => string }>;
       footnote: string;
       alt: (me: string, friend: string) => string;
@@ -418,7 +418,7 @@ export interface Dictionary {
     quiz: {
       title: string;
       caption: string;
-      /** Only the comparisons the guessing page may ask about. */
+      /** Only the comparisons the quiz can ask about. */
       questions: Partial<Record<DuelId, string>>;
       score: (winner: string, other: string) => string;
       hint: string;

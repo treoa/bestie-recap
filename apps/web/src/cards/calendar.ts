@@ -1,4 +1,4 @@
-// A small month grid with one day ringed. It repeats the date printed above it.
+// A small month grid with one day circled. It repeats the date shown above it.
 
 import { formatters } from '../i18n/format.ts';
 import type { CardContext } from './context.ts';

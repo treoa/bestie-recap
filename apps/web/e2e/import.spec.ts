@@ -1,4 +1,4 @@
-// A recap from a chat export file: no login, and nothing leaves the page.
+// Recap from an export file: no login, and nothing leaves the page.
 
 import { expect } from '@playwright/test';
 import {
@@ -37,7 +37,7 @@ test('counts the file on the device, offline, and keeps no message', async ({
   await expect(card(page)).toHaveAttribute('alt', /Aida.*Dana/);
   expect((await saveImage(page)).name).toBe('bestie-recap-2026-cover.png');
 
-  // Telegram's library was not so much as downloaded.
+  // The Telegram library wasn't even downloaded.
   const origin = new URL(baseURL ?? '').origin;
   expect(requests.filter((url) => /mtcute|\.wasm|\/api\//.test(url))).toEqual([]);
   expect(requests.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(`${origin}/`)))
@@ -45,7 +45,7 @@ test('counts the file on the device, offline, and keeps no message', async ({
   expect(sockets).toEqual([]);
   const kept = await page.evaluate(() => localStorage.getItem('bestie-recap') ?? '');
   expect(kept).toContain('"friend":"Dana"');
-  // A single word may be among the most used; a line of the chat may not be there.
+  // A single word may show as a top word, but no full line of the chat.
   expect(kept).not.toContain('coffee secretword');
 
   await page.getByRole('button', { name: 'Close' }).click();

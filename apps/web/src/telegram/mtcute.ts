@@ -1,12 +1,11 @@
-// The only file that knows about the Telegram library. It is loaded on demand, so the demo
-// never downloads or runs any of it.
+// The only file that uses the Telegram library (mtcute). Loaded on demand, so the demo never
+// downloads it.
 //
-// What it calls: auth.* (a scanned code included) and account.getPassword to sign in and out;
-// updates.getState, which the library sends on the client that waits for a scan; users.getUsers to check
-// a kept login; messages.getDialogs, messages.getHistory, contacts.getTopPeers,
-// contacts.getContacts and contacts.search to read; plus the library's own connection
-// housekeeping. It never sends, marks as read,
-// reports online status or downloads media.
+// API calls made: auth.* (including QR login) and account.getPassword to sign in and out;
+// updates.getState, which the library sends while waiting for a QR scan; users.getUsers to check a
+// saved login; messages.getDialogs, messages.getHistory, contacts.getTopPeers, contacts.getContacts
+// and contacts.search for reading; plus the library's own connection management. It never sends
+// messages, marks anything as read, sets online status or downloads media.
 
 import type { Message, MessageKind } from '@bestie/core';
 import {
@@ -46,35 +45,34 @@ import {
   type SentCode,
 } from './gateway.ts';
 
-/** The account Telegram's own login messages come from (core.telegram.org/api/auth). */
+/** The account that sends Telegram's login codes (core.telegram.org/api/auth). */
 const SERVICE_NOTIFICATIONS_ID = 777000;
-/** A login step that gets no answer for this long is reported, not left spinning. */
+/** If a login step gets no answer within this time, report it instead of waiting. */
 const AUTH_TIMEOUT_MS = 45_000;
 /**
- * A QR login token usually lasts 30 seconds (core.telegram.org/api/qr-login), and the library
- * waits for its end by this device's clock. Outside these bounds the clock is wrong: it
- * would ask for code after code without a pause, or leave a dead one on screen.
+ * QR login tokens usually last 30 seconds (core.telegram.org/api/qr-login) and the library times
+ * them with the device clock. Outside these bounds the clock must be wrong: we'd request codes
+ * nonstop or keep showing an expired one.
  */
 const SCAN_CODE_LEFT_MS = { least: 8_000, most: 90_000 };
 const LOGOUT_TIMEOUT_MS = 12_000;
-/** A search or the ranking that takes longer is given up on. */
+/** Give up on search and ranking after this long. */
 const LOOKUP_TIMEOUT_MS = 20_000;
 const SEARCH_LIMIT = 20;
 const FREQUENT_LIMIT = 10;
-/** Longer pauses than a day are not worth waiting out with a tab open. */
+/** Don't sit through a flood wait longer than a day. */
 const LONGEST_PAUSE_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
-/** Chats older than the year, in a row, after which there is no point looking further. */
+/** Stop after this many consecutive chats older than the year. */
 const OLD_CHATS_TO_STOP = 100;
 
 type OnPause = (seconds: number, during: Reading) => void;
 
 /**
- * Reads wait out Telegram's pauses and retry its server errors. Contact lookups do not:
- * a search box that sat silent through a pause would look broken. Sign-in requests get
- * neither from us. That does not make them send-once: the library itself repeats any
- * request still unanswered when it resets a stalled connection, so a bad network can
- * deliver two codes.
+ * Reads wait out flood limits and retry server errors. Contact lookups don't, because a silent
+ * search box would look broken. Sign-in requests aren't retried by us, but they can still be sent
+ * twice: the library resends unanswered requests when it resets a stalled connection, so a bad
+ * network can deliver two codes.
  */
 export function middlewares(onPause: OnPause): RpcCallMiddleware[] {
   const wait = networkMiddlewares.floodWaiter({
@@ -93,24 +91,24 @@ export function middlewares(onPause: OnPause): RpcCallMiddleware[] {
 }
 
 /**
- * `hearsScan`: a client that takes what the server sends unasked, which is how a scanned QR
- * code is announced. It stores and reads none of the rest.
+ * `hearsScan`: accept updates from the server, which is how a QR scan is announced. Nothing else
+ * from them is stored or read.
  */
 export function createClient(onPause: OnPause, hearsScan = false): BaseTelegramClient {
   return new BaseTelegramClient({
     apiId,
     apiHash,
-    // The default is IndexedDB, which would also write to disk every contact it sees. The
-    // login alone is kept, as text, by kept-login.ts.
+    // The default storage is IndexedDB, which would save every contact to disk. We only keep the
+    // session string, in kept-login.ts.
     storage: new MemoryStorage(),
-    // No beforeunload hook: it would tear the client down even if the user stays.
+    // No beforeunload hook: it would close the client even if the user stays.
     storageOptions: { cleanup: false },
-    // No update stream: we read history once and have no use for live events. With
-    // `updates: false` the library keeps no update state and fetches nothing to catch up.
+    // No update stream, since we only read history. `updates: false` also stops the library keeping
+    // update state or catching up.
     ...(hearsScan ? { disableUpdates: false, updates: false as const } : { disableUpdates: true }),
-    // The library logs warnings by default, and nothing about a login may be logged.
+    // The library logs warnings by default, and nothing about the login should be logged.
     logLevel: 0,
-    // What Settings > Devices shows. The default carries the whole user agent.
+    // The name shown under Settings > Devices. The default includes the full user agent.
     initConnectionOptions: { deviceModel: 'Bestie Recap (web)', appVersion: '1.0' },
     network: { middlewares: middlewares(onPause) },
   });
@@ -144,7 +142,8 @@ export function toGatewayError(error: unknown): GatewayError {
         return new GatewayError('phone-banned');
       case 'PHONE_NUMBER_UNOCCUPIED':
         return new GatewayError('no-account');
-      // The last two are documented for account.verifyEmail; mapped in case sign-in uses them.
+      // The last two are documented for account.verifyEmail; handled here in case sign-in returns
+      // them too.
       case 'PHONE_CODE_EMPTY':
       case 'PHONE_CODE_INVALID':
       case 'CODE_INVALID':
@@ -174,19 +173,19 @@ export function toGatewayError(error: unknown): GatewayError {
       case 'USER_DEACTIVATED_BAN':
         return new GatewayError('session-lost');
       default:
-        // Also sent with a number on the end.
+        // Telegram also sends these with a number appended.
         if (error.text.startsWith('AUTH_RESTART')) return new GatewayError('code-expired');
         return new GatewayError('unknown', { code: error.text });
     }
   }
-  // Our own timeouts abort the request, which surfaces as an AbortError.
+  // Our timeouts abort the request, which shows up as an AbortError.
   if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
     return new GatewayError('network');
   }
   return new GatewayError('unknown');
 }
 
-/** Gives up after `ms`, and cancels the request so it cannot be sent later. */
+/** Times out after `ms` and cancels the request so it isn't sent later. */
 async function timed<T>(run: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -247,8 +246,8 @@ function kindOf(media: Readable['media']): { kind: MessageKind; durationSeconds?
 }
 
 /**
- * The library builds the whole photo or file to answer this, and one it cannot make sense of
- * throws. That must cost the kind of one message, not the whole year.
+ * The library builds the whole media object here and throws if it can't. That should only lose
+ * this message's type, not the whole year.
  */
 function mediaKind(message: Readable): ReturnType<typeof kindOf> {
   try {
@@ -259,10 +258,10 @@ function mediaKind(message: Readable): ReturnType<typeof kindOf> {
   }
 }
 
-/** Everything core needs from a message. Null for service messages that are not calls. */
+/** Converts a message to core's format. Returns null for service messages other than calls. */
 export function toMessage(message: Readable): Message | null {
-  // Read from the raw message: the library has no name for a conference call, and building
-  // its action for other service messages can throw.
+  // Checked on the raw message: the library has no type for conference calls, and building actions
+  // for other service messages can throw.
   const action = message.raw._ === 'messageService' ? message.raw.action._ : '';
   const call = action === 'messageActionPhoneCall' || action === 'messageActionConferenceCall';
   if (message.isService && !call) return null;
@@ -272,8 +271,8 @@ export function toMessage(message: Readable): Message | null {
     sender: message.isOutgoing ? ('me' as const) : ('friend' as const),
   };
   if (call) return { ...base, kind: 'call' };
-  // A forwarded message counts, but its words are somebody else's. A caption on media that
-  // is viewed once is meant to disappear with it, so it is not read either.
+  // Forwarded messages count, but the text isn't the sender's. Captions on view-once media are
+  // meant to disappear, so we don't read them either.
   const media = message.raw._ === 'message' ? message.raw.media : undefined;
   const once = media !== undefined && 'ttlSeconds' in media && typeof media.ttlSeconds === 'number';
   const text = message.forward || once ? '' : message.text;
@@ -283,11 +282,11 @@ export function toMessage(message: Readable): Message | null {
 export function createGateway(
   first: BaseTelegramClient,
   pauses: PauseListeners,
-  /** Makes the client that a login by scanned code needs in place of `first`. */
+  /** QR login needs a client that receives updates, so it replaces `first`. */
   hearing?: () => BaseTelegramClient,
 ): Gateway {
   let client = first;
-  // What a sign-in step needs from the one before. Held here, never shown or stored.
+  // State carried between sign-in steps. Held in memory only.
   let pending: { phone: string; hash: string; route: CodeRoute } | null = null;
   let me = '';
   let myId = 0;
@@ -308,7 +307,7 @@ export function createGateway(
     return pending;
   };
 
-  /** Notes where the person's chat is, for history(), and describes them to the screen. */
+  /** Records each person's peer for history() and returns them in the shape the UI uses. */
   const keep = (user: User): Friend => {
     peers.set(user.id, user.inputPeer);
     return {
@@ -319,13 +318,13 @@ export function createGateway(
     };
   };
 
-  /** The real people among `wanted`, in that order, each once. */
+  /** The real people among `wanted`, in the same order, without duplicates. */
   const people = (users: tl.TypeUser[], wanted: tl.TypePeer[]): Friend[] => {
     const known = new Map(users.map((user) => [user.id, user]));
     const found = new Map<number, Friend>();
     for (const peer of wanted) {
       const raw = peer._ === 'peerUser' ? known.get(peer.userId) : undefined;
-      // A "min" user, or one without an access hash, cannot be read.
+      // "min" users and users without an access hash can't be read.
       if (raw?._ !== 'user' || raw.min || !raw.accessHash) continue;
       const user = new User(raw);
       if (isRealPerson(user) && !found.has(user.id)) found.set(user.id, keep(user));
@@ -333,7 +332,7 @@ export function createGateway(
     return [...found.values()];
   };
 
-  /** The contact list, asked for at the first search and kept for the rest of the login. */
+  /** Contacts are fetched on the first search and cached for the session. */
   let contacts: Promise<tl.TypeUser[]> | null = null;
   const savedContacts = () => {
     contacts ??= timed(
@@ -343,7 +342,7 @@ export function createGateway(
     ).then(
       (answer) => (answer._ === 'contacts.contacts' ? answer.users : []),
       (error: unknown) => {
-        // Forgotten, so the next search asks again.
+        // Clear it so the next search fetches again.
         contacts = null;
         throw error;
       },
@@ -351,11 +350,11 @@ export function createGateway(
     return contacts;
   };
 
-  /** All of a user's @usernames: some accounts have more than one. */
+  /** Some accounts have several usernames. */
   const handles = (user: User) =>
     (user.usernames ?? []).map(({ username }) => username.toLocaleLowerCase());
 
-  /** Everyone in `users` whose name or @username holds `wanted`. */
+  /** Users in `users` whose name or @username contains `wanted`. */
   const matching = (users: tl.TypeUser[], wanted: string): tl.TypePeer[] =>
     users.flatMap((raw) => {
       if (raw._ !== 'user') return [];
@@ -366,7 +365,7 @@ export function createGateway(
       return hit ? [{ _: 'peerUser' as const, userId: raw.id }] : [];
     });
 
-  /** Telegram's own search. It has no minimum length in its docs, only an error for it. */
+  /** contacts.search: the docs give no minimum query length, only an error for short ones. */
   const searchTelegram = async (q: string) => {
     try {
       return await timed(
@@ -381,7 +380,7 @@ export function createGateway(
     }
   };
 
-  /** Until then Telegram has asked for no more searches. */
+  /** Telegram has asked for no searches until this time. */
   let searchBlockedUntil = 0;
 
   return {
@@ -394,8 +393,8 @@ export function createGateway(
       const abort = () => {
         stop.abort();
       };
-      // Raced as well as signalled: the library cannot be interrupted while it downloads
-      // its cipher code or moves to another data centre.
+      // Race as well as abort: the library can't be interrupted while downloading its crypto code
+      // or switching data centres.
       const stopped = new Promise<never>((_resolve, reject) => {
         stop.signal.addEventListener('abort', () => {
           reject(stop.signal.reason as Error);
@@ -403,8 +402,8 @@ export function createGateway(
       });
       signal.addEventListener('abort', abort);
       if (signal.aborted) abort();
-      // A time limit for the first code, and again for finishing once it is scanned. The
-      // wait for a phone has none.
+      // The time limit applies to getting the first code and to finishing after a scan, not to
+      // waiting for the phone.
       let timer: ReturnType<typeof setTimeout> | undefined;
       const limit = () => {
         clearTimeout(timer);
@@ -436,7 +435,7 @@ export function createGateway(
         myId = user.id;
         return 'signed-in';
       } catch (error) {
-        // Our own time limit, however the library reported being stopped.
+        // Treat our own timeout as such, however the library reports being stopped.
         if (stop.signal.reason instanceof GatewayError) throw stop.signal.reason;
         const failure = toGatewayError(error);
         if (failure.code === 'SESSION_PASSWORD_NEEDED') return 'password';
@@ -453,7 +452,8 @@ export function createGateway(
           try {
             return await sendCode(client, { phone, abortSignal });
           } catch (error) {
-            // The library's one argument error here: Telegram wants a paid, official login.
+            // The library's only argument error here means Telegram requires a paid, official
+            // login.
             if (error instanceof MtArgumentError) {
               throw new GatewayError('unknown', { code: 'PAYMENT_REQUIRED' });
             }
@@ -493,12 +493,12 @@ export function createGateway(
                 abortSignal,
               });
             } catch (error) {
-              // How the library says the number has no account: it cannot sign up.
+              // The library's way of saying the number has no account (it can't sign up).
               if (error instanceof MtUnsupportedError) throw new GatewayError('no-account');
               throw error;
             }
           }
-          // An emailed code goes in its own field, which the library's signIn does not fill.
+          // Email codes use a separate field that the library's signIn doesn't set.
           const authorization = await client.call(
             {
               _: 'auth.signIn',
@@ -526,7 +526,7 @@ export function createGateway(
     },
 
     async passwordHint() {
-      // Only a convenience: a failure here must not block the password field.
+      // Optional, so a failure here shouldn't block the password step.
       return timed(() => getPasswordHint(client), AUTH_TIMEOUT_MS).catch(() => null);
     },
 
@@ -542,8 +542,8 @@ export function createGateway(
     exportLogin: () => client.exportSession(),
 
     async importLogin(key) {
-      // This loads the library's cipher code, which can fail on a bad connection and says
-      // nothing about the key.
+      // This loads the library's crypto code, which can fail on a bad connection and says nothing
+      // about the key.
       try {
         await timed(() => client.prepare(), AUTH_TIMEOUT_MS);
       } catch {
@@ -552,7 +552,7 @@ export function createGateway(
       try {
         await client.importSession(key);
       } catch {
-        // A key the library cannot read is no login.
+        // An unreadable key isn't a login.
         throw new GatewayError('session-lost');
       }
     },
@@ -568,7 +568,7 @@ export function createGateway(
 
     async *friends(since) {
       let batch: Friend[] = [];
-      // Per listing, so that trying again lists everyone again.
+      // Reset for each listing, so a retry lists everyone again.
       const listed = new Set<number>();
       let checked = 0;
       let joinedOnly = 0;
@@ -580,31 +580,28 @@ export function createGateway(
       };
       try {
         let spoiled: GatewayError | null = null;
-        // The main list and the archive one after the other: each is newest first on its
-        // own, which the early stop relies on.
+        // Main list, then archive. Each is sorted newest first, which the early stop relies on.
         for (const archived of ['exclude', 'only'] as const) {
           let oldInARow = 0;
           try {
             for await (const dialog of iterDialogs(client, { archived })) {
               checked++;
-              // Before the filters, so the count moves even through a run of channels.
+              // Count before filtering, so progress moves even through many channels.
               if (batch.length === 20 || checked % PAGE_SIZE === 0) yield step();
-              // The library throws on a chat whose details are missing from the answer.
-              // One such chat must not cost the rest of the list.
+              // The library throws if a chat's details are missing from the response. Skip that
+              // chat and keep the rest.
               try {
                 const message = dialog.lastMessage;
                 const last = message?.date.getTime();
-                // Newest first after the pinned ones. A long run of old chats ends the
-                // search; a single one does not, in case the order is not exactly by last
-                // message.
+                // The list is newest first after pinned chats. Stop only after several old chats in
+                // a row, in case the order isn't exactly by last message.
                 if (!dialog.isPinned && last !== undefined) {
                   oldInARow = last < since ? oldInARow + 1 : 0;
                   if (oldInARow >= OLD_CHATS_TO_STOP) break;
                 }
                 const peer = dialog.peer;
                 if (last === undefined || last < since || !isRealPerson(peer)) continue;
-                // Telegram opens a chat by itself when a contact of yours signs up. Nothing
-                // was ever said in it, so there is nothing to recap.
+                // Telegram creates a chat when a contact joins. Nothing was said in it, so skip it.
                 if (message?.action?.type === 'contact_joined') joinedOnly++;
                 else if (!listed.has(peer.id)) {
                   batch.push(keep(peer));
@@ -616,15 +613,15 @@ export function createGateway(
             }
           } catch (error) {
             const known = toGatewayError(error);
-            // Anything Telegram or the network said ends the listing. A failure inside the
-            // library spoils this folder only, and the other is still read.
+            // Errors from Telegram or the network end the listing. A library error only ends this
+            // folder, and the other is still read.
             if (known.failure !== 'unknown' || known.code) throw known;
             spoiled = known;
           }
         }
         if (spoiled) throw spoiled;
       } catch (error) {
-        // What was found before the failure can still be picked.
+        // People found before the failure can still be picked.
         yield step();
         throw toGatewayError(error);
       }
@@ -646,7 +643,7 @@ export function createGateway(
           ),
         LOOKUP_TIMEOUT_MS,
       );
-      // The user can turn the rating off, and then there is none to show.
+      // The user may have the ranking turned off.
       if (answer._ !== 'contacts.topPeers') return [];
       const ranked = answer.categories.find(
         ({ category }) => category._ === 'topPeerCategoryCorrespondents',
@@ -659,7 +656,7 @@ export function createGateway(
       const wanted = q.toLocaleLowerCase();
       const waitLeft = Math.ceil((searchBlockedUntil - Date.now()) / 1000);
       if (waitLeft > 0) {
-        // Nothing is sent inside a wait. Contacts already fetched cost nothing to match.
+        // Send nothing during a flood wait. Matching cached contacts is free.
         const loaded = (await contacts?.catch(() => null)) ?? [];
         return {
           friends: people(loaded, matching(loaded, wanted)),
@@ -667,9 +664,8 @@ export function createGateway(
         };
       }
 
-      // Side by side, so that one failing still shows what the other found. Saved contacts
-      // are matched here because Telegram's own pages disagree on whether its search
-      // covers them.
+      // Run both in parallel so one failing still shows the other's results. Saved contacts are
+      // matched locally because Telegram's docs disagree on whether search includes them.
       const [saved, found] = await Promise.allSettled([savedContacts(), searchTelegram(q)]);
       let problem: GatewayError | null = null;
       for (const half of [saved, found]) {
@@ -679,14 +675,14 @@ export function createGateway(
         if (failure.failure === 'flood') {
           searchBlockedUntil = Math.max(searchBlockedUntil, Date.now() + failure.seconds * 1000);
         }
-        // A wait is what the screen most needs to hear about.
+        // A flood wait is the most useful thing to report.
         if (!problem || failure.seconds > problem.seconds) problem = failure;
       }
 
       const mine = saved.status === 'fulfilled' ? saved.value : [];
       const theirs =
         found.status === 'fulfilled' ? found.value : { myResults: [], results: [], users: [] };
-      // `results` is all of Telegram, so strangers. Only an @username typed in full lets
+      // `results` covers all of Telegram, so it includes strangers. Only an exact @username lets
       // one in.
       const exact = new Set(
         query.startsWith('@')
@@ -697,7 +693,7 @@ export function createGateway(
       );
       const named = theirs.results.filter((p) => p._ === 'peerUser' && exact.has(p.userId));
       return {
-        // Contacts last among the users, so that theirs are the names that count.
+        // Put contacts last, so their names take precedence.
         friends: people(
           [...theirs.users, ...mine],
           [...matching(mine, wanted), ...theirs.myResults, ...named],
@@ -712,8 +708,8 @@ export function createGateway(
       try {
         const page = await getHistory(client, peer, {
           limit: PAGE_SIZE,
-          // By id alone. A date as well means "sent before it", which would skip the rest
-          // of an album or a burst sent in the same second as the page's last message.
+          // Page by id only. Adding a date means "sent before", which would skip the rest of an
+          // album or messages sent in the same second.
           ...(cursor ? { offset: { id: cursor.id, date: 0 } } : {}),
         });
         return {

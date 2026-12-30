@@ -1,6 +1,5 @@
-// A recap that arrives by link was not necessarily made by this app: anyone can lock a recap
-// of their own making and send the link. So every figure is checked before it is saved or
-// drawn, above all that what should be a number is one.
+// A recap from a link could have been made by anyone, so validate every field before saving or
+// drawing it, especially that numbers really are numbers.
 
 import type { RecapStats, WordCount } from '@bestie/core';
 
@@ -13,9 +12,9 @@ export interface Shared {
 type Check = (value: unknown) => boolean;
 
 const count: Check = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e14;
-// A Telegram message holds 4096 characters, so no word needs more.
+// Telegram messages are at most 4096 characters, so no word is longer.
 const string: Check = (v) => typeof v === 'string' && v.length <= 4096;
-// Telegram's first and last names are 64 characters each.
+// Telegram limits first and last names to 64 characters each.
 const name: Check = (v) => typeof v === 'string' && v.length <= 256;
 const date: Check = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const time: Check = (v) => typeof v === 'string' && /^\d{2}:\d{2}$/.test(v);
@@ -31,7 +30,7 @@ const list =
     Array.isArray(v) && v.length >= least && v.length <= most && v.every(check);
 const exactly = (check: Check, length: number) => list(check, length, length);
 
-/** An object with these fields, each passing. The type makes a missing check a type error. */
+/** Validates each field of an object. The type makes a missing check a compile error. */
 function shape<T>(fields: Record<keyof T, Check>): Check {
   const checks = Object.entries<Check>(fields);
   return (v) =>
@@ -102,7 +101,7 @@ const stats = shape<RecapStats>({
 
 const shared = shape<Shared>({ me: name, friend: name, stats });
 
-/** The recap in `value`, or null when any part of it is not what a count makes. */
+/** Returns the recap, or null if any part isn't something a real count would produce. */
 export function readShared(value: unknown): Shared | null {
   if (!shared(value)) return null;
   const { me, friend, stats: figures } = value as Shared;

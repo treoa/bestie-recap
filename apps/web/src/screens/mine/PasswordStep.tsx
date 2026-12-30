@@ -12,7 +12,7 @@ export function PasswordStep({
   t: Dictionary;
   hint: string | null;
   busy: boolean;
-  /** End of a wait Telegram asked for, 0 when there is none. */
+  /** When a flood wait ends, or 0. */
   waitUntil: number;
   onSubmit: (password: string) => void;
 }) {
@@ -36,10 +36,10 @@ export function PasswordStep({
           {t.mine.password.field}
           <input
             type={shown ? 'text' : 'password'}
-            // Not a one-time code. Browsers ignore "off" on a password box, and a password
-            // saved here would be offered to every page on the same address. Chromium does
-            // not offer to save a box marked this way (see its form_data_parser.cc).
-            // Shown, it is an ordinary box, where "off" is what browsers respect.
+            // This isn't a one-time code. Browsers ignore autocomplete="off" on password fields,
+            // and a saved password would be offered to every page on this origin. Chromium doesn't
+            // offer to save a field marked like this (see form_data_parser.cc). When shown as text
+            // it's a normal field, where "off" works.
             autoComplete={shown ? 'off' : 'one-time-code'}
             autoCapitalize="off"
             spellCheck={false}

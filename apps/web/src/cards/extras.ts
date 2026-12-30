@@ -1,4 +1,4 @@
-// Pages for the small things: emojis, the word of the year, voice notes, photos and stickers.
+// Pages for the smaller things: emoji, word of the year, voice messages, photos and stickers.
 
 import { FACES } from './glyphs.ts';
 import { formatters } from '../i18n/format.ts';
@@ -48,7 +48,7 @@ export const emojis: Card = {
         head(theme, { title: t.title, caption: t.subtitle }),
         sticker(WIDTH / 2, 750, 200, ORANGE),
         emoji(WIDTH / 2, 830, 220, m.first.emoji),
-        // The emoji is the picture above, and leaving it out keeps the line in our lettering.
+        // The emoji is already shown as the picture, so strip it to keep the line in our font.
         line(1050, m.item(m.first).replace(m.first.emoji, '').trim(), 60, theme.ink, 900),
         ...rest.flatMap((entry, i) => {
           const x = WIDTH / 2 + (i - (rest.length - 1) / 2) * 212;
@@ -71,7 +71,7 @@ export const emojis: Card = {
               size: 56,
               weight: 400,
               fill: theme.ink,
-              // The three emojis on the right take about 300.
+              // Leaves about 300 units for the three emoji on the right.
               maxWidth: 480,
               minSize: 40,
             }) +
@@ -100,8 +100,8 @@ function topWordModel(ctx: CardContext) {
   const top = need(ctx.stats.topWord, 'a top word');
   const peak = top.byMonth.indexOf(Math.max(...top.byMonth));
   return {
-    // The word itself is left out of the model until it may be shown, so neither the
-    // picture nor its description can contain it by accident.
+    // Don't put the word in the model until it may be shown, so it can't end up in the image or its
+    // alt text by accident.
     word: ctx.showWords ? top.word : null,
     said: ctx.t.card.topWord.said(top.count, f.number(top.count)),
     bySender: top.bySender,
@@ -111,14 +111,14 @@ function topWordModel(ctx: CardContext) {
   };
 }
 
-/** Longer words are squeezed beyond reading, so they are only printed plainly. */
+/** Longer words get squashed beyond reading, so they're only printed plainly. */
 const LIQUID_LETTERS = 12;
 const WORD_TOP = 236;
 const WORD_HEIGHT = 564;
 
 /**
- * The word, or a closed black box while it is still a secret. It is always readable once
- * in plain letters: the flowing ones are only a picture of it.
+ * The word, or a black box while it's hidden. It's always written once in normal letters, since
+ * the warped version is hard to read.
  */
 function wordArt(ctx: CardContext, word: string | null, said: Theme): string {
   const t = ctx.t.card.topWord;
@@ -149,7 +149,7 @@ export const topWord: Card = {
     const { me, friend } = m.bySender;
     const inner = { left: MARGIN, width: WIDTH - MARGIN * 2 };
     const cut = inner.left + (inner.width * me) / Math.max(1, me + friend);
-    // The count is at the outer edge and the name takes what room is left beside it.
+    // Count on the outer edge, name in the space left over.
     const share = (x: number, anchor: 'start' | 'end', count: number, name: string) => {
       const value = f.number(count);
       const taken = estimateWidth(value, 40, 700) + 16;
@@ -271,7 +271,7 @@ export const media: Card = {
     const theme = themes.orange;
     const m = mediaModel(ctx);
     const panel = (y: number, tilt: number, group: (typeof m)['photos']) => {
-      // One row each, so that two full names fit.
+      // One row per person, so two full names fit.
       const person = (rowY: number, value: string, name: string) =>
         text(180, rowY, name, {
           size: 48,

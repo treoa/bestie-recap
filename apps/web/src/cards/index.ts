@@ -1,5 +1,4 @@
-// Pure card renderers: CardContext in, SVG string out. No React and no DOM, so the
-// bot can draw the same pictures later.
+// Card renderers: CardContext in, SVG string out. No React or DOM, so the bot can reuse them.
 
 import { cover } from './cover.ts';
 import { days, months, replyTime, rhythm, starters } from './charts.ts';

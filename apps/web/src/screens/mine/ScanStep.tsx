@@ -3,12 +3,12 @@ import { useMemo } from 'react';
 import type { Dictionary } from '../../i18n/dictionary.ts';
 import { useSecondsLeft } from './parts.tsx';
 
-/** White around the code, in modules, which scanners need to find it. */
+/** Quiet zone around the code, in modules, so scanners can find it. */
 const MARGIN = 4;
 
 function QrCode({ text, label }: { text: string; label: string }) {
   const { size, dark } = useMemo(() => {
-    // 0: the smallest size that holds the text.
+    // 0 picks the smallest QR version that fits.
     const code = qrcode(0, 'M');
     code.addData(text);
     code.make();
@@ -45,11 +45,11 @@ export function ScanStep({
   onRetry,
 }: {
   t: Dictionary;
-  /** What to draw, null until the first one comes. */
+  /** What to encode, or null before the first one arrives. */
   link: string | null;
   scanned: boolean;
   failed: boolean;
-  /** End of a wait Telegram asked for, 0 when there is none. */
+  /** When a flood wait ends, or 0. */
   waitUntil: number;
   onRetry: () => void;
 }) {

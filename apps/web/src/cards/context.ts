@@ -9,28 +9,27 @@ export interface NameChoice {
 }
 
 /**
- * Everything a card may draw. The friend's real name is deliberately not here: once a
- * nickname or "hide" is chosen, no renderer has any way to leak it.
+ * Everything a card is allowed to draw. The friend's real name is deliberately left out, so after
+ * choosing a nickname or "hide" no card can leak it.
  */
 export interface CardContext {
   stats: RecapStats;
   names: { me: string; friend: string };
   t: Dictionary;
   demo: boolean;
-  /** Words from the chat. Governs the screen and the exported image alike. */
+  /** Whether words from the chat are shown. Applies to the screen and the exported image. */
   showWords: boolean;
-  /** Whether the quiz page shows who it was. */
+  /** Whether the quiz page shows the answers. */
   showAnswers: boolean;
   /**
-   * The word was asked for but is kept covered, because the name is hidden or replaced and
-   * the word could be that name in another spelling or a pet form of it.
+   * Set when the user wants the word but it stays hidden: with the name hidden or replaced, the
+   * word could be that name or a nickname for them.
    */
   wordHeld: boolean;
 }
 
 export function friendDisplayName(real: string, choice: NameChoice, t: Dictionary): string {
-  // An empty nickname means the person did not want the real name, so fall back to
-  // the neutral stand-in and never to the real one.
+  // An empty nickname still means "not the real name", so use the neutral placeholder.
   const picked =
     choice.mode === 'real' ? real : choice.mode === 'nickname' ? choice.nickname : '';
   return picked.trim() || t.hiddenName;

@@ -24,7 +24,7 @@ export function NameDialog({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  // A plain button rather than <form method="dialog">: the CSP forbids form actions.
+  // Not <form method="dialog">, because the CSP blocks form actions.
   const done = () => ref.current?.close();
 
   const option = (mode: NameMode, label: string) => (
@@ -56,7 +56,7 @@ export function NameDialog({
           autoComplete="off"
           placeholder={t.nameDialog.nicknamePlaceholder}
           onChange={(event) => {
-            // Typing a nickname is choosing to use it.
+            // Typing a nickname selects that option.
             onChange({ mode: 'nickname', nickname: event.target.value });
           }}
           onKeyDown={(event) => {

@@ -9,7 +9,7 @@ import * as entry from '../worker/index.ts';
 import worker, { type Env } from '../worker/index.ts';
 import { ORIGIN, SERVER, setUp } from './server.ts';
 
-/** Written here on purpose, to say what the limits should be. */
+/** Written out on purpose, to document the intended limits. */
 const ROWS_A_MONTH = 10_000;
 const COPIES_A_MONTH = 1_000;
 const chat = createSampleChat();
@@ -84,7 +84,7 @@ describe('the server side', () => {
     expect(kept.map((row) => row['year'])).toEqual([0, 11]);
   });
 
-  // The runtime starts a Worker only if every export of its entry file is a handler.
+  // The Workers runtime only starts if every export of the entry file is a handler.
   it('exports nothing but its handlers', () => {
     expect(Object.keys(entry)).toEqual(['default']);
   });
@@ -181,7 +181,7 @@ describe('locked copies of recaps', () => {
     expect((await ask(env, `/${id}/delete`, eraser)).status).toBe(204);
     expect(copies()).toEqual([]);
     expect((await ask(env, `/${id}`)).status).toBe(404);
-    // Asking again is no fault: there is no copy, which is what was wanted.
+    // Deleting again isn't an error: the copy is gone either way.
     expect((await ask(env, `/${id}/delete`, eraser)).status).toBe(204);
   });
 
@@ -211,7 +211,7 @@ describe('locked copies of recaps', () => {
     const id = await announce(env, 2);
     expect((await ask(env, `/${id}/part/0`, 'abc')).status).toBe(204);
     expect((await ask(env, `/${id}/part/1`, 'def')).status).toBe(204);
-    // Nothing is written over, and nothing past what was announced.
+    // Nothing is overwritten and nothing beyond the announced chunks is accepted.
     expect((await ask(env, `/${id}/part/0`, 'zzz')).status).toBe(204);
     expect((await ask(env, `/${id}/part/2`, 'ghi')).status).toBe(404);
     expect((await ask(env, `/${'x'.repeat(22)}/part/0`, 'ghi')).status).toBe(404);
@@ -272,7 +272,7 @@ describe('locked copies of recaps', () => {
     expect(reserved(db)).toBe(2);
     await ask(env, `/${id}/delete`, eraser);
     expect(reserved(db)).toBe(2);
-    // The daily count forgets the copy that never got its pieces.
+    // The daily cleanup removes copies that never got their chunks.
     await worker.scheduled(null, env);
     expect(reserved(db)).toBe(0);
   });

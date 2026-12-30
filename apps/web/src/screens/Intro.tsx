@@ -18,7 +18,7 @@ export function Intro({
   t: Dictionary;
   warning: string | null;
   status: string | null;
-  /** Whose login is kept on this device, null when none is. */
+  /** Name on the saved login, or null. */
   loggedInAs: string | null;
   onLogOut: () => void;
   onDemo: () => void;
@@ -71,7 +71,7 @@ export function Intro({
         <h2 id="privacy-title">{t.intro.privacyTitle}</h2>
         <ul>
           {[
-            // A link can carry messages only where the build both keeps them and makes links.
+            // Messages can only be in a link if this build keeps them and offers links.
             keepsMessages && sharing ? chatLinked : chat,
             sharing ? totals : noServer,
             logout,

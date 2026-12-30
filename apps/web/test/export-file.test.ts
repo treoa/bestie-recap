@@ -46,7 +46,7 @@ describe('a chat export file', () => {
     expect(stats.stickers).toEqual({ me: 1, friend: 0 });
     expect(stats.photos).toEqual({ me: 1, friend: 0 });
     expect(stats.topWord).toMatchObject({ word: 'coffee', count: 3 });
-    // A sticker's emoji is not typed, so it is not counted, as when reading live.
+    // Sticker emoji aren't typed, so they aren't counted, same as when reading live.
     expect(stats.topEmojis.overall.map(({ emoji }) => emoji).sort()).toEqual(['☕', '😂'].sort());
   });
 

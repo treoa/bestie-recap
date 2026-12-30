@@ -1,4 +1,4 @@
-// Pages built around one big moment: first message, totals, biggest day, streak, late night.
+// Pages built around one moment: first message, totals, busiest day, streak and late night.
 
 import { formatters } from '../i18n/format.ts';
 import { arrow, box, fade, print, rule, wedge } from './art.ts';
@@ -10,11 +10,11 @@ import { legendRow, need, shares, splitBar, type Card } from './parts.ts';
 import { MARGIN, text } from './svg.ts';
 import { BLACK, ORANGE, WHITE, themes } from './theme.ts';
 
-/** Left aligned lines on the flat ground under a print. */
+/** Left-aligned text on the flat area below a print. */
 const under = (y: number, value: string, size: number, weight: number, fill: string) =>
   text(MARGIN, y, value, { size, weight, fill, maxWidth: 500 });
 
-/** A flat ground on top and below, with the print melting out of it in between. */
+/** Flat colour above and below, with the print fading in and out between. */
 function ground(field: string, art: string, foot: number): string {
   const { x, y, width } = POSTER;
   return (
@@ -108,7 +108,7 @@ export const totals: Card = {
         splitBar(ctx, theme, 1040, bySender.me, bySender.friend),
         legendRow(theme, 1280, theme.me, m.me.name, m.me.value),
         legendRow(theme, 1380, theme.friend, m.friend.name, m.friend.value),
-        // A year of messages, as one wave of them.
+        // The year's messages drawn as one big wave.
         print('wave', POSTER.x, 1430, POSTER.width, BOTTOM - 1430),
         fade('down', theme.field, POSTER.x, 1429, POSTER.width, 80),
       ].join(''),
@@ -166,7 +166,7 @@ export const busiestDay: Card = {
         arrow(258, 792, 46, WHITE, 0.45),
         sideWord(monthOf(ctx, m.iso), WHITE),
         rule(WHITE),
-        // Below one percent the figure rounds to nothing worth saying.
+        // Under one percent isn't worth mentioning.
         m.share >= 0.01
           ? under(1586, t.shareOfYear(f.percent(m.share)), 48, 700, theme.ink) +
             under(1644, t.fire, 40, 400, theme.ink) +
@@ -195,12 +195,12 @@ function streakModel(ctx: CardContext) {
   };
 }
 
-/** The streak's own days as a small calendar, a week to a column. */
+/** A small calendar of the streak's days, one column per week. */
 function miniStreak(ctx: CardContext, from: string, days: number): string {
   const heat = heatScale(ctx.stats.activeDays);
   const offset = weekdayOf(from);
   const weeks = Math.ceil((days + offset) / 7);
-  // Past this the squares are too small to see, and the year's grid already shows them.
+  // Longer streaks would make the squares too small, and the year grid already shows them.
   if (weeks > 16) return '';
   const pitch = Math.min(24, 320 / weeks);
   const left = 960 - weeks * pitch;

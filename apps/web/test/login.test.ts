@@ -1,5 +1,5 @@
-// The login kept on the device: what is written, what leaving does and what ends it. The
-// round trip is through the real library, with no connection.
+// The saved login: what's written, what leaving does and what ends it. Round trips through the real
+// library without a connection.
 
 import { tl } from '@mtcute/web';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A gateway that signs in at once and records what would reach Telegram or the library. */
+/** A gateway that signs in immediately and records what would reach Telegram or the library. */
 function fake(over: Partial<Gateway> = {}) {
   const calls: string[] = [];
   const note = (call: string) => {
@@ -56,7 +56,7 @@ function fake(over: Partial<Gateway> = {}) {
   return { gateway, calls, connect: () => Promise.resolve(gateway) };
 }
 
-/** A promise and the means to settle it, for what happens while a step is under way. */
+/** A promise with its resolvers, for doing things while a step is in progress. */
 function held<T>() {
   let settle: (value: T) => void = () => {};
   const promise = new Promise<T>((resolve) => {
@@ -261,7 +261,7 @@ describe('a kept login', () => {
 });
 
 describe('a login by scanned code', () => {
-  /** A gateway whose phone answers when the test says so. */
+  /** A gateway whose phone scans when the test says so. */
   function scanning() {
     const phone = held<'password' | 'signed-in'>();
     let scan: () => void = () => {};
@@ -309,7 +309,7 @@ describe('a login by scanned code', () => {
     const { connect, calls } = scanning();
     const session = new Session(async () => {
       const gateway = await connect();
-      // A connection that does not answer: leaving must not wait for it.
+      // A connection that never answers; leaving must not wait for it.
       gateway.logOut = () => {
         calls.push('logOut');
         return never.promise;
@@ -359,7 +359,7 @@ describe('a login by scanned code', () => {
 describe('the library', () => {
   const pauses = { chats: () => {}, history: () => {} };
 
-  /** The browser build loads its cipher code by URL, which Node cannot. Nothing here needs it. */
+  /** The browser build loads its crypto code by URL, which Node can't. Not needed here. */
   const offline = () => {
     const client = createClient(() => {});
     vi.spyOn(client.mt.crypto as { initialize(): Promise<void> }, 'initialize').mockResolvedValue();
@@ -369,7 +369,7 @@ describe('the library', () => {
   it('takes up the key another client wrote', async () => {
     const first = offline();
     await first.prepare();
-    // What a sign-in leaves behind: a key for the data centre, and who we are.
+    // What a sign-in leaves behind: the data centre key and the user.
     await first.mt.storage.provider.authKeys.set(2, new Uint8Array(256).fill(7));
     await first.storage.self.store({
       userId: 12345,
@@ -418,8 +418,8 @@ describe('the library', () => {
   });
 
   /**
-   * A client with the server scripted, so that the library's own QR function runs against
-   * it. `answers` are given to the calls in turn; an Error is thrown.
+   * A client with a scripted server, so the library's own QR function runs against it. `answers`
+   * are returned in order; an Error is thrown.
    */
   function scripted(answers: unknown[]) {
     const client = offline();
@@ -431,7 +431,7 @@ describe('the library', () => {
       return Promise.resolve(answer as never);
     });
     vi.spyOn(client, 'notifyLoggedIn').mockResolvedValue({} as never);
-    /** What the server sends unasked when the code is scanned. */
+    /** What the server pushes when the code is scanned. */
     const scan = () => {
       client.onServerUpdate.emit({
         _: 'updateShort',

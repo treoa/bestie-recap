@@ -1,16 +1,16 @@
-// How loud a day was, as one of five colours: the same scale on every page that shows days.
+// Five heat colours for how busy a day was, shared by every page that shows days.
 
 import type { DayCount } from '@bestie/core';
 import { ORANGE } from './theme.ts';
 
-/** No messages, then the four quarters of the days that had some. */
+/** No messages, then the four quartiles of days with messages. */
 export const HEAT = ['#2e2a26', '#6b3013', '#a8440f', ORANGE, '#ffc79e'] as const;
 
 const DAY_MS = 86_400_000;
 
 export const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** Monday is 0, as on every week drawn here. */
+/** Monday is 0. */
 export const weekdayOf = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
 
 export const addDays = (date: string, days: number) =>

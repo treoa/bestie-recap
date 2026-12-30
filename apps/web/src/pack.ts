@@ -1,9 +1,9 @@
-// Messages packed to be kept or sent: the gaps between neighbours, gzipped. What a link
-// brings back is as untrusted as the rest of it, so every field is checked on the way in.
+// Compact format for stored and shared messages: differences between neighbours, gzipped. Data from
+// a link is untrusted, so every field is validated when unpacking.
 
 import type { Message, MessageKind } from '@bestie/core';
 
-// A record, so that a new kind is a type error until it has a number here.
+// A Record, so adding a message kind without a number here is a type error.
 const KINDS: Record<MessageKind, number> = {
   text: 0,
   photo: 1,
@@ -18,7 +18,8 @@ const KINDS: Record<MessageKind, number> = {
 };
 const NAMES = Object.keys(KINDS) as MessageKind[];
 
-// Far above a year of the busiest chat, and low enough that a crafted copy cannot fill memory.
+// Much more than a year of the busiest chat, but small enough that a crafted copy can't exhaust
+// memory.
 const MOST_BYTES = 30_000_000;
 const MOST_MESSAGES = 500_000;
 const LONGEST_TEXT = 8192;
@@ -63,7 +64,7 @@ async function unzip(packed: ArrayBuffer): Promise<string | null> {
 const number = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e14;
 
-/** Null for anything `pack` would not have written. */
+/** Returns null for anything `pack` wouldn't have produced. */
 export async function unpack(packed: ArrayBuffer): Promise<Message[] | null> {
   try {
     const text = await unzip(packed);

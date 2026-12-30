@@ -3,18 +3,18 @@ import type { Dictionary } from '../../i18n/dictionary.ts';
 import type { Friend, Listing, SearchResult } from '../../telegram/gateway.ts';
 import { useSecondsLeft, waitText } from './parts.tsx';
 
-/** How long typing has to stop before Telegram is asked. */
+/** Debounce before searching Telegram. */
 const SEARCH_AFTER_MS = 500;
 
 export type Counts = Pick<Listing, 'checked' | 'joinedOnly' | 'unreadable'>;
 
-/** Remounted by its key for each pause, which restarts the countdown. */
+/** Keyed per pause so the countdown restarts. */
 function Loading({ t, pausedUntil }: { t: Dictionary; pausedUntil: number }) {
   const left = useSecondsLeft(pausedUntil);
   return left > 0 ? t.mine.picker.paused(waitText(t, left)) : t.mine.picker.listing;
 }
 
-/** Says that the search fell short, and how long Telegram wants before the next. */
+/** Says the search was incomplete and how long to wait before retrying. */
 function SearchTrouble({ t, until }: { t: Dictionary; until: number }) {
   const left = useSecondsLeft(until);
   if (until === 0) return t.mine.picker.searchFailed;
@@ -59,13 +59,13 @@ export function PickerStep({
   onSearch,
 }: {
   t: Dictionary;
-  /** Those with messages from the year, as far as the listing has got. */
+  /** People with messages from the year, as far as the list has loaded. */
   friends: Friend[];
-  /** Those messaged most, by Telegram's own rating. */
+  /** Most messaged people, by Telegram's ranking. */
   frequent: Friend[];
   counts: Counts;
   listing: boolean;
-  /** The list broke off, so it may be short of people or empty. */
+  /** The list failed partway, so it may be incomplete or empty. */
   failed: boolean;
   pausedUntil: number;
   onPick: (friend: Friend) => void;
@@ -76,12 +76,12 @@ export function PickerStep({
   const [answer, setAnswer] = useState<{
     query: string;
     result: SearchResult;
-    /** When Telegram's wait ends, 0 when there is none. */
+    /** When a flood wait ends, or 0. */
     until: number;
   } | null>(null);
   const typed = query.trim();
   const wanted = typed.replace(/^@/, '').toLocaleLowerCase(t.locale);
-  // One letter narrows the list, but is too little to ask Telegram about.
+  // A single letter filters the list but is too short to search Telegram.
   const asks = wanted.length > 1;
 
   useEffect(() => {
@@ -120,7 +120,7 @@ export function PickerStep({
     if (current.result.problem) {
       return <SearchTrouble key={current.until} t={t} until={current.until} />;
     }
-    // Not while the list is still loading: it may yet turn them up.
+    // Not while the list is still loading, since it may still find them.
     return nobody && !listing ? t.mine.picker.noMatch : null;
   };
 

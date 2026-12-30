@@ -1,16 +1,15 @@
-// Giant lettering bent out of shape. Only for fixed words, the year and a top word the
-// user has chosen to show: bent type is slow to read, so it never carries a name or the
-// only copy of anything.
+// Large warped lettering. Only for fixed words, the year and a top word the user chose to show.
+// It's hard to read, so never use it for a name or for the only copy of something.
 
 import { CAP_HEIGHT, FACES } from './glyphs.ts';
 import { round, escapeXml } from './svg.ts';
 
 type Point = [number, number];
 
-/** How many straight pieces stand in for one outline command of this length. */
+/** Number of straight segments to use for an outline command of this length. */
 type Steps = (length: number) => number;
 
-/** Outline commands as contours of closely spaced points, so that bending stays smooth. */
+/** Turns path commands into contours of closely spaced points, so warping stays smooth. */
 function contours(d: string, offset: number, steps: Steps): Point[][] {
   const out: Point[][] = [];
   let current: Point[] = [];
@@ -52,7 +51,7 @@ function bezier(points: Point[], t: number): Point {
   return level[0] ?? [0, 0];
 }
 
-/** The outlines of a word set in one line, and the box its ink takes. */
+/** Outlines of a word on one line, with its ink bounding box. */
 function outlines(word: string, steps: Steps, space = 1) {
   const face = FACES[1000];
   let cursor = 0;
@@ -62,7 +61,7 @@ function outlines(word: string, steps: Steps, space = 1) {
     shapes.push(...contours(d, cursor, steps));
     cursor += char === ' ' ? advance * space : advance;
   }
-  // Fit the ink, not the advance box, so both sides sit flush.
+  // Fit the ink box, not the advance width, so both sides are flush.
   const all = shapes.flat();
   const xs = all.map(([x]) => x);
   const ys = all.map(([, y]) => y);
@@ -82,10 +81,10 @@ const path = (points: Point[]) => `M${points.map(([x, y]) => `${round(x)} ${roun
 const drawn = (word: string, d: string, fill: string) =>
   `<g data-text="${escapeXml(word)}" data-decor="1"><path d="${d}" fill="${fill}"/></g>`;
 
-/** The line, as a height for each position 0..1 across the box. */
+/** A line given as a height for each position from 0 to 1 across the box. */
 export type Edge = (u: number) => number;
 
-/** Stretches a word to fill the area between two lines across [left, left + width]. */
+/** Stretches a word to fill the space between two lines, across [left, left + width]. */
 export function bentWord(
   word: string,
   left: number,
@@ -110,7 +109,7 @@ export function bentWord(
   return drawn(word, d, fill);
 }
 
-/** 0 at the ends of [from, to], 1 once `over` inside. */
+/** 0 at both ends of [from, to], rising to 1 over the distance `over`. */
 const eased = (value: number, from: number, to: number, over: number) =>
   Math.max(0, Math.min(1, Math.min(value - from, to - value) / over));
 
@@ -123,7 +122,7 @@ export interface Liquid {
   rows: number;
 }
 
-/** A word repeated in rows across the box and pushed through one flowing field. */
+/** Repeats a word in rows and warps the whole block with one wave. */
 export function liquid(word: string, box: Liquid, fill: string): string {
   const { left, width, top, rowHeight, gap, rows } = box;
   const right = left + width;

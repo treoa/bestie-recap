@@ -5,7 +5,7 @@ import { OtherDevice } from './OtherDevice.tsx';
 import { heroImage } from './art.ts';
 import { useFocusOnMount } from './useFocusOnMount.ts';
 
-/** Where the story was opened from, which decides what can be said and done after it. */
+/** Where the story was opened from, which changes what the screen offers. */
 export type Source = 'demo' | 'login' | 'file' | 'saved' | 'link';
 
 export function End({
@@ -27,26 +27,26 @@ export function End({
 }: {
   t: Dictionary;
   source: Source;
-  /** The recap just watched, when it is of a real chat. */
+  /** The recap just watched, if it's from a real chat. */
   recap: Shared | null;
-  /** The link it came by, when it did. */
+  /** The link it was opened from, if any. */
   link?: string | undefined;
-  /** A log out that failed, which this screen must not paper over. */
+  /** A logout that failed; still warn about it here. */
   stuck: boolean;
-  /** Whether the browser took the recap. */
+  /** Whether the browser saved the recap. */
   saved: boolean;
-  /** Whether the messages it was counted from are on the device too. */
+  /** Whether its messages are stored on this device. */
   messagesKept: boolean;
-  /** Whether the link it came by carries the messages. */
+  /** Whether the link includes messages. */
   linkWhole: boolean;
-  /** The login is still open: it may have been ended behind the story. */
+  /** Still logged in; the login may have been ended while the story was open. */
   loggedIn: boolean;
-  /** Whether that login stays on the device when you leave. */
+  /** Whether that login is kept after leaving. */
   kept: boolean;
   loggingOut: boolean;
   onLogOut: () => void;
   onAgain: () => void;
-  /** To where the story was opened from. */
+  /** Back to where the story was opened from. */
   onBack: () => void;
   onHome: () => void;
 }) {
@@ -54,7 +54,7 @@ export function End({
   const demo = source === 'demo';
   const live = source === 'login' && loggedIn;
   const { title, lead, points: mine, images } = t.endMine;
-  // Said of the login as it is now. A log out that failed has its own warning above.
+  // Describes the login as it is now. A failed logout has its own warning above.
   const login = live
     ? kept
       ? mine.kept
@@ -101,13 +101,13 @@ export function End({
         <button type="button" className="button primary" onClick={onAgain}>
           {t.end.again}
         </button>
-        {/* A linked recap that was not saved has no list to go back to. */}
+        {/* A recap from a link that wasn't saved has no list to return to. */}
         {source !== 'demo' && (source !== 'login' || live) && (source !== 'link' || saved) && (
           <button type="button" className="button secondary" onClick={onBack}>
             {t.endMine.back[source]}
           </button>
         )}
-        {/* Only a copy of the site with a server behind it can offer this. */}
+        {/* Only builds with a server offer this. */}
         {sharing && !demo && recap && <OtherDevice t={t} recap={recap} arrived={link} arrivedWhole={linkWhole} />}
         <button type="button" className="button secondary" onClick={onHome}>
           {t.end.home}

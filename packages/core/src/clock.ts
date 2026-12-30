@@ -1,9 +1,9 @@
 import type { LocalClock } from './types.ts';
 
-/** Throws RangeError for an unknown time zone. */
+/** Throws a RangeError if the time zone is unknown. */
 export function createLocalClock(timeZone: string): LocalClock {
-  // The locale, calendar and digits are pinned so the parts parse the same on every device.
-  // h23 rather than hour12: false, which renders midnight as "24" in some engines.
+  // Locale, calendar and digits are fixed so parsing works the same everywhere. We use h23 because
+  // hour12: false shows midnight as "24" in some engines.
   const format = new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
     timeZone,
     hourCycle: 'h23',
@@ -25,7 +25,7 @@ export function createLocalClock(timeZone: string): LocalClock {
       year,
       month,
       day,
-      // The local date read as a UTC date has the same weekday, with no locale names to parse.
+      // Treating the local date as UTC gives the right weekday without parsing day names.
       weekday: (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7,
       hour,
       minute,

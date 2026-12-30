@@ -1,4 +1,4 @@
-// Three mock pages in the new direction, using the demo chat's real numbers.
+// Mock-ups of the card design, using numbers from the demo chat.
 import { createRequire } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 const root = new URL('../../apps/web', import.meta.url).pathname;

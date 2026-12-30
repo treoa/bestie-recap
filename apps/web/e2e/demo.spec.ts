@@ -24,7 +24,7 @@ test('the intro states what this is and offers both ways in', async ({ page }) =
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bestie Recap');
   await expect(page.getByRole('button', { name: 'Try demo' })).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Make my recap' })).toBeInViewport();
-  // This copy has no server behind it, so it offers to keep nothing.
+  // This build has no server, so it shouldn't offer to save anything.
   await expect(page.getByText('No server of ours, no analytics, no ads.')).toBeVisible();
 });
 
@@ -37,7 +37,7 @@ test('"Make my recap" connects to nothing until a code is asked for', async ({ p
   await page.getByRole('button', { name: 'Make my recap' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Log in to Telegram');
   await expect(page.getByRole('button', { name: 'Send code' })).toBeDisabled();
-  // Not even the Telegram library has been fetched.
+  // The Telegram library shouldn't have been downloaded.
   expect(requests.filter((url) => /mtcute|\.wasm/.test(url))).toEqual([]);
   expect(sockets).toEqual([]);
 
@@ -133,7 +133,7 @@ test('a swipe moves one card and does not also count as a tap', async ({ page })
   expect(await position(page)).toBe(2);
 });
 
-// A touchscreen can claim a drag for scrolling and cancel it, which a mouse never shows.
+// On touchscreens a drag can be taken over by scrolling and cancelled; a mouse never does this.
 test('a finger swipe moves one card', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Playwright can only drag a finger through Chromium');
   await startDemo(page);
@@ -205,7 +205,7 @@ test('everything fits the screen without the bars covering the card', async ({ p
   expect(shown.y).toBeGreaterThanOrEqual(top.y + top.height - 1);
   expect(shown.y + shown.height).toBeLessThanOrEqual(bottom.y + 1);
   expect(shown.width / shown.height).toBeCloseTo(9 / 16, 2);
-  // Small enough to fit, but not a thumbnail.
+  // Small enough to fit, but larger than a thumbnail.
   expect(shown.width).toBeGreaterThan(300);
 });
 

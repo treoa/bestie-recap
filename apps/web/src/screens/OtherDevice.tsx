@@ -1,5 +1,5 @@
-// Puts a locked copy of one recap online and shows the link to it. Only when asked: the
-// first tap says what will happen, the second does it.
+// Uploads an encrypted copy of a recap and shows its link. Takes two taps: the first explains, the
+// second uploads.
 
 import { useState } from 'react';
 import type { Dictionary } from '../i18n/dictionary.ts';
@@ -15,9 +15,9 @@ interface Ready {
   copied: boolean;
   problem: boolean;
   unkept: boolean;
-  /** The copy carries the messages. */
+  /** The copy includes messages. */
   whole: boolean;
-  /** They were meant to, and did not fit. */
+  /** Messages were meant to be included but didn't fit. */
   left: boolean;
 }
 
@@ -36,14 +36,14 @@ export function OtherDevice({
 }: {
   t: Dictionary;
   recap: Shared;
-  /** The link this recap came by, when it did. */
+  /** The link this recap came from, if any. */
   arrived?: string | undefined;
-  /** Whether that link carries the messages. */
+  /** Whether that link includes messages. */
   arrivedWhole?: boolean;
 }) {
   const [state, setState] = useState<State>({ at: 'closed' });
   const words = t.other;
-  // The messages this recap was counted from, where this device has them.
+  // Stored messages for this recap, if any.
   const [kept, setKept] = useState<Kept | null>(null);
   const [include, setInclude] = useState(true);
   const [login, setLogin] = useState<string>();
@@ -53,10 +53,10 @@ export function OtherDevice({
   const lookUp = () => keptFor(recap.friend, recap.stats.firstMessage?.timestamp ?? null);
 
   const open = async () => {
-    // A copy already made of this very count is shown again rather than made twice.
+    // Reuse an existing copy of the same figures instead of uploading again.
     const entry = savedCopy(recap);
     const online = entry?.online;
-    // What a log out left of a link can delete the copy, and is not one to show.
+    // A delete-only link left after logout isn't something to show.
     const made =
       online && online.of === entry.savedAt && isLink(`#${online.link}`) ? online.link : undefined;
     const known = made ?? arrived;
@@ -64,7 +64,7 @@ export function OtherDevice({
     setLogin(keptLogin()?.key);
     const found = await lookUp();
     setKept(found);
-    // It may have been deleted from the other device.
+    // It may have been deleted from another device.
     if (!known || (await stillOnline(known)) === 'gone') setState({ at: 'ask' });
     else show(known, !made, made ? entry?.online?.whole === true : arrivedWhole);
   };
@@ -72,7 +72,7 @@ export function OtherDevice({
   const make = async () => {
     setState({ at: 'making' });
     const entry = savedCopy(recap);
-    // One copy for each chat. The earlier one goes first, or its link would be lost.
+    // One copy per chat. Delete the old one first, or we'd lose its link.
     if (entry?.online) {
       if (!(await takeOffline(entry.online.link))) {
         setState({ at: 'failed', why: 'offline' });
@@ -87,7 +87,7 @@ export function OtherDevice({
       return;
     }
     const { link, erase, withMessages: whole } = sent;
-    // Logged out while it was going up: a link that opens the chat must not be left here.
+    // Logged out during the upload, so don't leave a link to the whole chat here.
     if (whole && keptLogin()?.key !== login) {
       await takeOffline(link);
       setState({ at: 'closed' });
@@ -143,7 +143,7 @@ export function OtherDevice({
               type="button"
               className="button primary"
               onClick={() => {
-                // Where copying is refused, the field above can still be copied by hand.
+                // If copying is blocked, the user can still copy from the field.
                 void navigator.clipboard.writeText(address(state.link)).then(
                   () => {
                     setState({ ...state, copied: true });
@@ -159,7 +159,7 @@ export function OtherDevice({
                 type="button"
                 className="button secondary"
                 onClick={() => {
-                  // Closing the share sheet is not a fault.
+                  // Closing the share sheet isn't an error.
                   void navigator.share({ url: address(state.link) }).catch(() => {});
                 }}
               >

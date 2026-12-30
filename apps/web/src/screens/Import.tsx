@@ -1,5 +1,5 @@
-// A recap without logging in: the person exports the chat in Telegram Desktop and hands the
-// file to this page, which reads it here. No connection to Telegram is opened.
+// Recap without logging in: the user exports the chat from Telegram Desktop and picks the file,
+// which is read locally. Telegram is never contacted.
 
 import { sharedNumbers } from '@bestie/core';
 import { useEffect, useRef, useState } from 'react';
@@ -32,14 +32,14 @@ export function Import({
   onBack,
 }: {
   t: Dictionary;
-  /** A login left behind at the step before: whether ending it failed, or is under way. */
+  /** Whether logging out an earlier login failed or is still running. */
   stuck: boolean;
   loggingOut: boolean;
   onStory: (recap: Recap) => void;
   onBack: () => void;
 }) {
   const [state, setState] = useState<State>({ at: 'choose', problem: null });
-  /** Set once this screen has been left: a file still being read is then dropped. */
+  /** Set when the screen is left, so a file still being read is discarded. */
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -56,9 +56,9 @@ export function Import({
     setState({ at: 'reading' });
     try {
       const json = await file.text();
-      // Parsing holds the thread, so let the line that says so reach the screen first.
+      // Parsing blocks the main thread, so let the loading message render first.
       await new Promise((resolve) => setTimeout(resolve, 50));
-      // Past this point nothing waits, so nothing is sent or saved for a screen gone.
+      // No awaits after this point, so nothing is saved or sent after the screen is gone.
       if (left.current) return;
       const { me, friend, stats } = readExport(json, {
         period: { from: `${YEAR}-01-01`, to: `${YEAR + 1}-01-01` },
@@ -75,7 +75,7 @@ export function Import({
       const saved = keep(recap);
       setState({ at: 'done', recap: { ...recap, kept: saved }, saved });
     } catch (error) {
-      // Nothing is logged: an error from a parser can quote the chat.
+      // Don't log: a parser error can quote the chat.
       const problem = error instanceof ImportError ? error.problem : 'not-export';
       setState({ at: 'choose', problem });
     }
@@ -146,7 +146,7 @@ export function Import({
             accept=".json,application/json"
             onChange={(event) => {
               const file = event.target.files?.[0];
-              // So that choosing the same file again is still a change.
+              // So picking the same file again still fires onChange.
               event.target.value = '';
               if (file) void read(file);
             }}

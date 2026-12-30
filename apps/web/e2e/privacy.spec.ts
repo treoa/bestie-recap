@@ -17,7 +17,7 @@ import {
   withoutShareSheet,
 } from './helpers.ts';
 
-/** The whole demo, with every setting touched and an image saved along the way. */
+/** The whole demo, changing every setting and saving an image. */
 async function useEverything(page: Page) {
   await startDemo(page);
   await page.getByRole('button', { name: 'Name' }).click();
@@ -52,7 +52,7 @@ test('every request stays on our own origin, and no socket opens', async ({
   expect(requests.length).toBeGreaterThanOrEqual(3);
   expect(elsewhere).toEqual([]);
   expect(sockets).toEqual([]);
-  // The demo does not even download the login screens or the Telegram library.
+  // The demo never downloads the login screens or the Telegram library.
   expect(requests.filter((url) => /Mine-|mtcute|\.wasm/.test(url))).toEqual([]);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length))
     .toBe(0);
@@ -78,7 +78,7 @@ test('no chat text reaches the console', async ({ page }) => {
   const lines = createSampleChat().messages.flatMap((m) => (m.text ? [m.text] : []));
   expect(lines.length).toBeGreaterThan(1000);
   expect(messages.filter((said) => lines.some((line) => said.includes(line)))).toEqual([]);
-  // The shared fixture also requires the console to be completely empty.
+  // The shared fixture also requires an empty console.
   expect(messages).toEqual([]);
 });
 
@@ -98,7 +98,7 @@ test('the policy is in the page and nothing the demo does violates it', async ({
     "base-uri 'none'",
     "form-action 'none'",
   ]);
-  // Before anything it is meant to restrict.
+  // Must come before anything it restricts.
   expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<script'));
   expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('rel="stylesheet"'));
 
@@ -118,7 +118,7 @@ test('the policy is in the page and nothing the demo does violates it', async ({
 });
 
 test.describe('the policy is enforced', () => {
-  // The browser logs each refusal, so this test cannot demand a silent console.
+  // The browser logs each blocked request, so the console won't be empty here.
   test.use({ allowNoise: true });
 
   test('inline script and other origins are refused', async ({ page }) => {

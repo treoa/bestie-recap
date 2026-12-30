@@ -25,7 +25,7 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 const decode = (value: string) =>
   value.replace(/&(\w+);/g, (match, name: string) => ENTITIES[name] ?? match);
 
-/** Every drawn string that carries meaning, outlined or not. Ornament is left out. */
+/** All meaningful text, outlined or not. Decorations are excluded. */
 function textElements(svg: string) {
   const pattern = /<g data-text="([^"]*)" ([^>]*)>|<text ([^>]*)>([^<]*)<\/text>/g;
   return Array.from(svg.matchAll(pattern))
@@ -66,11 +66,11 @@ describe('card renderers', () => {
       );
       expect(svg, id).toMatch(/<\/svg>$/);
       expect(svg, id).not.toMatch(/<style|\sstyle=|<script|<foreignObject|xlink:|@import/i);
-      // Pictures travel inside the card: nothing points anywhere else.
+      // Pictures are embedded; nothing references external files.
       const links = Array.from(svg.matchAll(/href="([^"]*)"/g), ([, href]) => href);
       expect(links.length, id).toBeGreaterThan(0);
       expect(new Set(links), id).toEqual(new Set([STAND_IN]));
-      // Every url() points inside the same document.
+      // Every url() points within the same document.
       for (const url of svg.match(/url\([^)]*\)/g) ?? []) expect(url, id).toMatch(/^url\(#[a-z]+\)$/);
       expect(svg, id).not.toMatch(/undefined|NaN|\[object|Infinity/);
       expect(alt.length, id).toBeGreaterThan(20);
@@ -104,7 +104,7 @@ describe('card renderers', () => {
   });
 
   it('never quote a message', () => {
-    // Single words may legitimately appear (the top word, emoji), whole lines never.
+    // Single words may appear (top word, emoji), but never whole lines.
     const lines = new Set(
       sample.messages.flatMap((m) =>
         m.text && m.text.length > 9 && m.text.includes(' ') ? [m.text] : [],
@@ -119,7 +119,7 @@ describe('card renderers', () => {
 });
 
 describe('thin and lopsided data', () => {
-  // Thirty days of one person talking to themselves at 01:00: no replies, no emoji, no media.
+  // Thirty days of one person messaging alone at 01:00: no replies, emoji or media.
   const monologue = computeRecap(
     Array.from({ length: 30 }, (_, i) => ({
       id: i + 1,
@@ -153,7 +153,7 @@ describe('thin and lopsided data', () => {
       conversations: { total: 8, startedBy: { me: 4, friend: 4 } },
       replyTime: {
         me: { medianSeconds: 90, samples: 5 },
-        // Differs by less than the printed precision.
+        // Differs by less than the displayed precision.
         friend: { medianSeconds: 90.4, samples: 5 },
       },
     };
@@ -170,7 +170,7 @@ describe('escaping', () => {
     for (const { id, svg } of everything(context)) {
       expect(svg, id).not.toContain('<script');
       expect(svg, id).not.toContain('<b>');
-      // Every ampersand left in the markup starts one of the five entities.
+      // Every & in the markup starts one of the five XML entities.
       expect(svg.replace(/&(amp|lt|gt|quot|apos);/g, ''), id).not.toContain('&');
     }
     expect(renderCard('totals', context)).toContain('&lt;b&gt;&amp;&quot;&apos;xevil');
@@ -180,7 +180,7 @@ describe('escaping', () => {
     for (const { id, svg } of everything(build({ friend: nasty, showWords: true }))) {
       // eslint-disable-next-line no-control-regex -- proving their absence is the point
       expect(svg, id).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF\u202E]/);
-      // Throws on a lone surrogate, which is also what the data URL would do.
+      // Throws on a lone surrogate, as the data URL would.
       expect(() => encodeURIComponent(svg), id).not.toThrow();
     }
   });
@@ -209,7 +209,7 @@ describe('long names and large numbers', () => {
       build({ me, friend, stats: hugeStats, showWords: true }),
     )) {
       for (const element of textElements(svg)) {
-        // The pair of names is below the poster and may run wider than its contents.
+        // The names below the poster may be wider than its content.
         const room = element.content.includes(' & ') ? FOOTER_WIDTH : CONTENT_WIDTH;
         expect(element.width, `${id}: ${element.content}`).toBeLessThanOrEqual(room);
         expect(element.size, `${id}: ${element.content}`).toBeGreaterThanOrEqual(40);
@@ -220,7 +220,7 @@ describe('long names and large numbers', () => {
   it('keeps two ordinary full names whole, below the poster and beside their figures', () => {
     const me = 'Aigerim Nurlanova';
     const friend = 'Daniyar Akhmetov';
-    // Below the poster the names are set in lower case.
+    // The names below the poster are lower-case.
     for (const { id, svg } of everything(build({ me, friend }))) {
       expect(shows(svg, `${me} &amp; ${friend}`.toLowerCase()), id).toBe(true);
     }
@@ -246,7 +246,7 @@ describe('long names and large numbers', () => {
 });
 
 describe('accent colours', () => {
-  // Where one has less than 4.5:1 against its ground, WCAG accepts it for large text only.
+  // Where contrast is below 4.5:1, WCAG only allows large text.
   const weak = Object.values(themes).filter((theme) => contrast(theme.accent, theme.field) < 4.5);
 
   it('include at least the two orange pairs', () => {
@@ -256,7 +256,7 @@ describe('accent colours', () => {
   it.each(weak)('$name: are never used for small text', (theme) => {
     let checked = 0;
     for (const { id, svg } of everything(build({ stats: hugeStats, showWords: true }))) {
-      // Every poster says which theme it is printed in.
+      // Every poster records its theme.
       if (!svg.includes(`data-theme="${theme.name}"`)) continue;
       for (const element of textElements(svg)) {
         if (element.fill !== theme.accent) continue;
@@ -269,8 +269,8 @@ describe('accent colours', () => {
 });
 
 describe('the friend name', () => {
-  // A name that appears nowhere else, so any hit is a leak. Below the poster it is set in
-  // lower case, so the search ignores case.
+  // A name used nowhere else, so any match is a leak. It's lower-cased below the poster, so ignore
+  // case.
   const real = 'Zhanserik';
   const has = (value: string, name: string) => value.toLowerCase().includes(name.toLowerCase());
 
@@ -279,7 +279,7 @@ describe('the friend name', () => {
     for (const { id, svg } of cards) expect(has(svg, real), id).toBe(true);
   });
 
-  // The pair below the poster is on every card, so it shows what stands in for the name.
+  // The names below the poster are on every card, so they show the replacement used.
   const pair = (svg: string, friend: string) =>
     shows(svg, `${sample.me} &amp; ${friend}`.toLowerCase());
 
@@ -319,8 +319,8 @@ describe('the top word', () => {
   });
 
   it('leaves no trace in the lettering while hidden', () => {
-    // Letters are outlines, so a name search cannot find them: the page must instead be
-    // the very same whatever the word is.
+    // Letters are outlines, so searching for the name won't work; instead the page must be
+    // identical whatever the word is.
     const other = { ...hugeStats, topWord: said('coffee', 77) };
     expect(renderCard('topWord', build({ stats }))).toBe(
       renderCard('topWord', build({ stats: other })),
@@ -348,7 +348,7 @@ describe('the top word', () => {
 });
 
 describe('the top word while the name is hidden', () => {
-  // Any word could be the name in another spelling or a pet form, so none is shown.
+  // Any word could be the name or a nickname, so none is shown.
   const stats = { ...hugeStats, topWord: said('zharaysyn', 77) };
 
   it.each(['nickname', 'hidden'] as const)('stays covered when the name is %s', (mode) => {
@@ -408,7 +408,7 @@ describe('the guessing page', () => {
   };
 
   it('gives nothing away until asked', () => {
-    // The pair below the poster is set in lower case, so a capital means an answer.
+    // Names below the poster are lower-case, so a capital letter means an answer.
     for (const name of [sample.me, sample.friend]) expect(page(false)).not.toContain(name);
     expect(page(false)).toContain('data-text="?"');
     expect([sample.me, sample.friend].some((name) => page(true).includes(name))).toBe(true);
@@ -429,7 +429,7 @@ describe('the word on the cover', () => {
     longestStreak: { days: 4, from: '2026-01-01', to: '2026-01-04' },
     voice: { count: { me: 0, friend: 0 }, seconds: 0 },
     byHour: hugeStats.byHour.map((_, hour) => (hour === 12 ? 1000 : 0)),
-    // Spread evenly over the year and the week, with no photos, big day or long silence.
+    // Spread evenly over the year and week, with no photos, big day or long silence.
     byMonth: [84, 84, 84, 83, 83, 83, 83, 83, 84, 83, 83, 83],
     byWeekday: [143, 143, 143, 143, 143, 143, 142],
     photos: { me: 0, friend: 0 },

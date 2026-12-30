@@ -1,4 +1,4 @@
-// Messages packed to be kept or sent, and what is refused on the way back.
+// Packing messages for storage or sharing, and what unpack rejects.
 
 import { computeRecap, type Message } from '@bestie/core';
 import { createSampleChat } from '@bestie/core/sample';
@@ -7,7 +7,7 @@ import { pack, unpack } from '../src/pack.ts';
 
 const chat = createSampleChat();
 const options = { period: chat.period, timeZone: chat.timeZone };
-/** Newest first, as they are read. */
+/** Newest first, as read. */
 const messages = [...chat.messages].reverse();
 
 const zipped = (text: string) =>

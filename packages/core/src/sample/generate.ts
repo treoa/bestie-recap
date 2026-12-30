@@ -1,9 +1,9 @@
 import type { Message, MessageKind, Sender } from '../types.ts';
 
-// The demo chat must be identical on every run and every device, so it uses its own
-// seeded generator and fixed timestamps: never Math.random or Date.now.
+// The demo chat must be the same on every run and device, so it uses a seeded generator and fixed
+// timestamps. Don't use Math.random or Date.now here.
 
-/** mulberry32: a small public-domain PRNG returning [0, 1). */
+/** mulberry32, a small public-domain PRNG. Returns values in [0, 1). */
 function prng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -56,12 +56,12 @@ const LINES = [
   'давай завтра ✨',
 ];
 
-// Each also has ways of their own, so the pages about their words have something to show.
+// A few lines each person says more, so the word pages have something to show.
 const OWN_LINES: Record<Sender, readonly string[]> = {
   me: ['DANAAAAAA look', 'omg bestie 🫠', 'NOOOOO WAY', 'hahaha ok bestie'],
   friend: ['AIDAAAAAAAA', 'yesssss ✨', 'ахахах это шедевр', 'пожалуйста 🥺'],
 };
-/** One in this many texts is such a line. */
+/** About one in this many texts is one of those lines. */
 const OWN_EVERY = 40;
 
 const HOUR_WEIGHTS = [
@@ -117,7 +117,7 @@ export function generateSampleMessages(seed = 2026): Message[] {
       const captioned = kind === 'text' || (kind === 'photo' && random() < 0.3);
       push(timestamp, sender, kind, captioned ? pick(LINES) : undefined);
       if (random() < 0.62) sender = other(sender);
-      // Dana ("friend") answers faster than Aida ("me").
+      // Dana ("friend") replies faster than Aida ("me").
       timestamp += (sender === 'friend' ? between(8, 150) : between(20, 420)) * 1000;
     }
   };
@@ -137,11 +137,11 @@ export function generateSampleMessages(seed = 2026): Message[] {
       const start = day + (hour - OFFSET_HOURS) * 3_600_000 + between(0, 3599) * 1000;
       conversation(start, random() < 0.57 ? 'me' : 'friend', between(2, 16));
     }
-    // Aida's birthday: the busiest day of the year.
+    // Aida's birthday, the busiest day of the year.
     if (date === '03-14') conversation(day + (11 - OFFSET_HOURS) * 3_600_000, 'friend', 180);
   }
 
-  // Swapped in afterwards, so that they take no random draws and no times or counts move.
+  // Replaced afterwards so no random numbers are used and no other counts change.
   const used: Record<Sender, number> = { me: 0, friend: 0 };
   drafts
     .filter((draft) => draft.text !== undefined)
@@ -152,7 +152,7 @@ export function generateSampleMessages(seed = 2026): Message[] {
       if (line !== undefined) draft.text = line;
     });
 
-  // One memorable very late message.
+  // One very late message.
   push(Date.UTC(2026, 9, 3, 4 - OFFSET_HOURS, 47, 12), 'friend', 'text', 'are you still up?? 👀');
 
   drafts.sort((a, b) => a.timestamp - b.timestamp);
