@@ -11,11 +11,11 @@
 </p>
 
 <p align="center">
-  <img src="design/card-cover.jpg" width="160" alt="Cover card: 2K26 Recap, with the pair's word for the year, hanabi (fireworks)">
-  <img src="design/card-total.jpg" width="160" alt="All in: 4,559 messages between the two, 51% from Aida and 49% from Dana">
-  <img src="design/card-days.jpg" width="160" alt="Day by day: the year as a grid of days, 310 of them with messages">
-  <img src="design/card-streak.jpg" width="160" alt="On a roll: 67 days in a row, over a print of a carp climbing a waterfall">
-  <img src="design/card-versus.jpg" width="160" alt="Versus: the two compared on messages, chats started, reply time and more">
+  <img src="design/card-cover.jpg" width="150" alt="Cover card: 2K26 Recap, with the pair's word for the year, hanabi (fireworks)">
+  <img src="design/card-total.jpg" width="150" alt="All in: 4,559 messages between the two, 51% from Aida and 49% from Dana">
+  <img src="design/card-days.jpg" width="150" alt="Day by day: the year as a grid of days, 310 of them with messages">
+  <img src="design/card-streak.jpg" width="150" alt="On a roll: 67 days in a row, over a print of a carp climbing a waterfall">
+  <img src="design/card-versus.jpg" width="150" alt="Versus: the two compared on messages, chats started, reply time and more">
 </p>
 
 <p align="center"><sub>Saved from the built-in demo. The chat and both names are invented.</sub></p>
@@ -24,17 +24,12 @@
 
 ## What it does
 
-It counts a year of one chat and draws the result as 1080x1920 cards, all in your browser. No
-server renders anything.
-
-```mermaid
-flowchart LR
-    T[Telegram] -- one chat, read only --> B[Your browser:<br/>counts and draws]
-    F[Telegram Desktop export] -- or a file --> B
-    B --> C[Story cards<br/>to save or share]
-    B -- rounded totals --> W[Cloudflare Worker]
-    B -. encrypted copy, only if you ask .-> W
-```
+- Counts a year of one chat: messages, streaks, an activity grid, reply times, top words and
+  emoji, voice notes and more.
+- Gets the messages by logging in (with a code or a QR scan) or from a Telegram Desktop export.
+- Draws 1080x1920 cards in your browser. No server renders anything.
+- Saves finished recaps in the browser and can move one to another device with an encrypted link.
+- Has a demo with an invented chat, no account needed.
 
 Apart from signing in and out, it changes nothing in your account. It never sends a message or
 marks one as read. The numbers are plain statistics; no AI or ML is run on anyone's messages.
@@ -42,11 +37,11 @@ marks one as read. The numbers are plain statistics; no AI or ML is run on anyon
 ## Cards
 
 <p align="center">
-  <img src="design/card-busiest-day.jpg" width="160" alt="Saturday: 193 messages in one day, 14 March">
-  <img src="design/card-night.jpg" width="160" alt="Night: Dana was still up at 04:47 on 3 October">
-  <img src="design/card-silence.jpg" width="160" alt="Quiet: the longest silence, 3 days, over a print of a village in snow">
-  <img src="design/card-you-two.jpg" width="160" alt="You two: a Japanese word each, iidashippe for Aida and sokuresu for Dana">
-  <img src="design/card-word.jpg" width="160" alt="Word of the year: coffee, said 717 times">
+  <img src="design/card-busiest-day.jpg" width="150" alt="Saturday: 193 messages in one day, 14 March">
+  <img src="design/card-night.jpg" width="150" alt="Night: Dana was still up at 04:47 on 3 October">
+  <img src="design/card-silence.jpg" width="150" alt="Quiet: the longest silence, 3 days, over a print of a village in snow">
+  <img src="design/card-you-two.jpg" width="150" alt="You two: a Japanese word each, iidashippe for Aida and sokuresu for Dana">
+  <img src="design/card-word.jpg" width="150" alt="Word of the year: coffee, said 717 times">
 </p>
 
 A cover, then up to twenty cards: the first message of the year, totals, a grid of every day,
