@@ -79,7 +79,7 @@ else.
 
 | Data | Where it is | When it leaves your device |
 |---|---|---|
-| Your login | Your browser and Telegram. Kept until "Log out" or a week without use | Only to Telegram |
+| Your login | Your browser and Telegram. Kept until "Log out"; after a week unused, ended the next time the site is opened | Only to Telegram |
 | The chat's messages | Counted in your browser. After a login the public site also keeps them there, encrypted | Only inside a link you make |
 | Finished recaps | Your browser | Only inside a link you make |
 | Rounded totals | The project's Cloudflare Worker, up to 12 months | Once for each new recap, with no opt-out |
